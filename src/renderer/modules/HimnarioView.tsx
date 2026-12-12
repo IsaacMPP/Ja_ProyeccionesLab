@@ -1,3 +1,4 @@
+import { uniqueCatalog, repeatedNames } from '../../shared/catalogDedupe';
 // =============================================================================
 // JA PROYECCIONES LAB — Módulo Himnario y Cantos Juveniles (Sección 6)
 // 2 colecciones independientes, múltiples carpetas, selección directa de archivos,
@@ -157,16 +158,17 @@ export const HimnarioView: React.FC<Props> = ({
     }
   }, [activeTab, page]);
 
+  const duplicateNames = useMemo(() => repeatedNames(uniqueCatalog(collectionItems), item => item.fileName), [collectionItems]);
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return collectionItems;
-    return collectionItems.filter(
+    if (!q) return uniqueCatalog(collectionItems);
+    return uniqueCatalog(collectionItems.filter(
       (it) =>
         it.title.toLowerCase().includes(q) ||
         it.fileName.toLowerCase().includes(q) ||
         (it.numberLabel && it.numberLabel.toLowerCase().includes(q)) ||
         (it.number !== null && String(it.number) === q)
-    );
+    ));
   }, [collectionItems, search]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
@@ -542,7 +544,8 @@ export const HimnarioView: React.FC<Props> = ({
                       {item.numberLabel && (
                         <span className="media-thumb-badge">{item.numberLabel}</span>
                       )}
-                      {!item.playbackCompatible && (
+                      {duplicateNames.has(item.fileName.trim().toLowerCase()) && <span title="Nombre repetido; revisar versión">⚠ Nombre repetido</span>}
+                       {!item.playbackCompatible && (
                         <span
                           className="badge badge-warn"
                           style={{ position: 'absolute', bottom: 4, right: 4 }}

@@ -1,3 +1,4 @@
+import { uniqueCatalog, repeatedNames } from '../../shared/catalogDedupe';
 // =============================================================================
 // JA PROYECCIONES LAB — Módulo Multimedia General (Sticky Search + Folder Filter)
 // Múltiples carpetas desplegables, filtro rápido por carpeta estilo FreeShow,
@@ -159,14 +160,16 @@ export const MultimediaView: React.FC<Props> = ({
     });
   }, [assets, excludedPathsAndNames]);
 
+  const distinctMedia = useMemo(() => uniqueCatalog(mediaAssets), [mediaAssets]);
+  const duplicateNames = useMemo(() => repeatedNames(distinctMedia, a => a.displayName), [distinctMedia]);
   const counts = useMemo(
     () => ({
-      all: mediaAssets.length,
-      video: mediaAssets.filter((a) => a.mediaType === 'video').length,
-      image: mediaAssets.filter((a) => a.mediaType === 'image').length,
-      audio: mediaAssets.filter((a) => a.mediaType === 'audio').length,
+      all: distinctMedia.length,
+      video: distinctMedia.filter((a) => a.mediaType === 'video').length,
+      image: distinctMedia.filter((a) => a.mediaType === 'image').length,
+      audio: distinctMedia.filter((a) => a.mediaType === 'audio').length,
     }),
-    [mediaAssets]
+    [distinctMedia]
   );
 
   const filtered = useMemo(() => {
@@ -186,11 +189,11 @@ export const MultimediaView: React.FC<Props> = ({
       }
       return true;
     });
-    return [...list].sort((a, b) =>
+    return uniqueCatalog([...list].sort((a, b) =>
       sortBy === 'recent'
         ? (b.updatedAt || '').localeCompare(a.updatedAt || '')
         : a.displayName.localeCompare(b.displayName, 'es', { numeric: true })
-    );
+    ));
   }, [mediaAssets, filter, onlyFavorites, folderFilter, search, sortBy]);
 
   const handleAddFolder = async () => {
@@ -438,7 +441,8 @@ export const MultimediaView: React.FC<Props> = ({
                     <div className="media-card-title" title={asset.displayName}>
                       {asset.displayName}
                     </div>
-                    {asset.codecWarning && (
+                    {duplicateNames.has(asset.displayName.trim().toLowerCase()) && <div style={{ fontSize: 10.5, color: '#FCD34D' }}>Nombre repetido; revisar versión</div>}
+                     {asset.codecWarning && (
                       <div style={{ fontSize: 10.5, color: '#FCD34D' }}>{asset.codecWarning}</div>
                     )}
                     <div className="media-card-actions">

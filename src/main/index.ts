@@ -1,5 +1,6 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, protocol, screen, session, shell } from 'electron';
 import fs from 'node:fs';
+import { fingerprintCatalog } from './catalogFingerprints';
 import { prepareAviForPlayback } from './aviPlayback';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -848,7 +849,7 @@ function registerIpcHandlers(): void {
   });
 
   // ---- CEREMONIAL & MULTIMEDIA LIBRARY ----
-  ipcMain.handle('assets:list', () => db.listAssets());
+  ipcMain.handle('assets:list', () => fingerprintCatalog(db.listAssets(), (asset) => asset.status === 'available' ? resolveAssetPhysicalPath(asset).filePath : undefined));
 
   ipcMain.handle('assets:scanCeremonial', async (_evt, rootPath?: string) => {
     const settings = db.getSettings();
@@ -1162,13 +1163,14 @@ function registerIpcHandlers(): void {
     });
   };
 
-  ipcMain.handle('hymnal:list', (_evt, collectionId?: HymnalCollectionId) => {
+  ipcMain.handle('hymnal:list', async (_evt, collectionId?: HymnalCollectionId) => {
+    const fingerprint = (items: HymnalMediaItem[]) => fingerprintCatalog(items, (item) => resolveSafePathWithinRoot(item.rootPath, item.relativePath).resolvedPath);
     if (collectionId) {
-      return filterCrossCollectionLeaks(collectionId, db.listHymnalItems(collectionId));
+      return fingerprint(filterCrossCollectionLeaks(collectionId, db.listHymnalItems(collectionId)));
     }
     const hymnal = db.listHymnalItems('himnario');
     const cantos = filterCrossCollectionLeaks('cantos-juveniles', db.listHymnalItems('cantos-juveniles'));
-    return [...hymnal, ...cantos];
+    return fingerprint([...hymnal, ...cantos]);
   });
 
   const rescanCollectionAsync = async (

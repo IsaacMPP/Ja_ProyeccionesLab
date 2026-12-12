@@ -94,6 +94,7 @@ export interface HymnalMediaItem {
   fileSize: number;
   mtimeMs?: number;
   playbackCompatible: boolean;
+  contentHash?: string;
   compatibilityNote?: string;
   /** True when the file was added directly via the file picker rather than a linked folder */
   isDirectFile?: boolean;
