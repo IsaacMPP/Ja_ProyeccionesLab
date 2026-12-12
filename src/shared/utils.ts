@@ -75,8 +75,10 @@ export function detectMediaTypeFromExtension(extWithDot: string): {
         playbackCompatible: true,
         compatibilityNote: 'Contenedor MOV: depende del códec interno (H.264/AAC recomendado).',
       };
-    case '.mkv':
     case '.avi':
+      return { mediaType: 'video', mimeType: 'video/x-msvideo', playbackCompatible: true,
+        compatibilityNote: 'AVI: conversión automática a MP4 mediante FFmpeg (requiere FFmpeg instalado o incluido).', };
+    case '.mkv':
     case '.wmv':
     case '.mpeg':
     case '.mpg':

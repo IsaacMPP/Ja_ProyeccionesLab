@@ -1,5 +1,6 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, protocol, screen, session, shell } from 'electron';
 import fs from 'node:fs';
+import { prepareAviForPlayback } from './aviPlayback';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import type {
@@ -278,11 +279,8 @@ function registerMediaProtocol(): void {
         if (!resolved.ok || !resolved.filePath) {
           return new Response(resolved.error || 'Archivo no accesible', { status: 404 });
         }
-        return createMediaStreamResponse(
-          resolved.filePath,
-          asset.mimeType || 'application/octet-stream',
-          request
-        );
+        const media = await prepareAviForPlayback(resolved.filePath, asset.mimeType || 'application/octet-stream', app.getPath('userData'), process.resourcesPath);
+        return createMediaStreamResponse(media.filePath, media.mimeType, request);
       }
 
       if (parsed.hostname === 'app-icon') {
@@ -313,7 +311,8 @@ function registerMediaProtocol(): void {
         if (!check.ok || !check.resolvedPath) {
           return new Response(check.error || 'Archivo no accesible', { status: 403 });
         }
-        return createMediaStreamResponse(check.resolvedPath, item.mimeType || 'video/mp4', request);
+        const media = await prepareAviForPlayback(check.resolvedPath, item.mimeType || 'video/mp4', app.getPath('userData'), process.resourcesPath);
+        return createMediaStreamResponse(media.filePath, media.mimeType, request);
       }
 
       return new Response('Recurso no autorizado', { status: 403 });
@@ -975,7 +974,7 @@ function registerIpcHandlers(): void {
           filters: [
             {
               name: 'Medios compatibles',
-              extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'pdf'],
+              extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'avi', 'mp3', 'm4a', 'wav', 'pdf'],
             },
           ],
         });
@@ -1313,7 +1312,7 @@ function registerIpcHandlers(): void {
       filters: [
         {
           name: 'Videos y Audios',
-          extensions: ['mp4', 'm4v', 'webm', 'mov', 'mkv', 'mp3', 'm4a', 'wav', 'ogg', 'flac'],
+          extensions: ['mp4', 'm4v', 'webm', 'mov', 'mkv', 'avi', 'mp3', 'm4a', 'wav', 'ogg', 'flac'],
         },
       ],
     });

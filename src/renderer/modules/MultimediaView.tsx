@@ -384,7 +384,7 @@ export const MultimediaView: React.FC<Props> = ({
           <div className="panel" style={{ textAlign: 'center', padding: 24 }}>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>Sin recursos multimedia para este filtro</div>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-              Agrega una carpeta multimedia o vincula archivos locales (MP4, WebM, JPG, PNG, MP3, WAV).
+              Agrega una carpeta multimedia o vincula archivos locales (MP4, AVI, WebM, JPG, PNG, MP3, WAV).
             </p>
           </div>
         ) : viewMode === 'grid' ? (

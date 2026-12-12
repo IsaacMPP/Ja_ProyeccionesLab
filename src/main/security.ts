@@ -102,6 +102,7 @@ export function isSupportedMediaExtension(filePath: string): boolean {
     '.mp4',
     '.webm',
     '.mov',
+    '.avi',
     '.mp3',
     '.m4a',
     '.wav',
