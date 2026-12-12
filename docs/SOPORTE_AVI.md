@@ -1,5 +1,7 @@
-# Reproducción AVI
+# Reproducción AVI sin instalaciones adicionales
 
-Importa videos AVI desde Multimedia, Himnario o Cantos. Al abrirlos por primera vez se convierte una copia local a MP4 H.264/AAC. El original no cambia. La copia se reutiliza en la vista previa y las salidas. El primer uso puede tardar; prepara el video antes de proyectarlo. Las copias se guardan en avi-cache dentro de los datos de la aplicación; se pueden borrar con la aplicación cerrada.
+Los instaladores macOS y Windows incluyen FFmpeg como ejecutable independiente. El usuario no instala VLC ni FFmpeg. La primera apertura convierte AVI a MP4 H.264/AAC en la caché local; no modifica el original. Las aperturas siguientes reutilizan la copia. Prepara el video antes de proyectar. La caché puede borrarse con la aplicación cerrada. Los archivos dañados o códecs no admitidos pueden fallar.
 
-Requisito: FFmpeg con libx264 y AAC. En macOS instala con `brew install ffmpeg`; en Windows, instala FFmpeg y agrega su carpeta bin al PATH. Reinicia la aplicación. Los AVI dañados o con códecs no soportados pueden fallar.
+El empaquetado descarga binarios por arquitectura, comprueba SHA-256 e incluye los avisos de licencia y procedencia. Antes de distribuir públicamente, verifica y proporciona el código fuente correspondiente completo de los binarios y sus dependencias según sus licencias.
+
+No se trata de reproducción directa LibVLC.

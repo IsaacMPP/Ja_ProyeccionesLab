@@ -77,7 +77,7 @@ export function detectMediaTypeFromExtension(extWithDot: string): {
       };
     case '.avi':
       return { mediaType: 'video', mimeType: 'video/x-msvideo', playbackCompatible: true,
-        compatibilityNote: 'AVI: conversión automática a MP4 mediante FFmpeg (requiere FFmpeg instalado o incluido).', };
+        compatibilityNote: 'AVI: preparación automática con motor integrado; el primer uso puede tardar.', };
     case '.mkv':
     case '.wmv':
     case '.mpeg':

@@ -9,7 +9,7 @@ let queue: Promise<unknown> = Promise.resolve();
 
 async function convert(input: string, output: string, resources: string): Promise<void> {
   const binary = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
-  const candidates = [path.join(resources, binary), ...(process.platform === 'darwin' ? ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] : []), binary];
+  const candidates = [path.join(resources, 'resources', 'ffmpeg', process.platform + '-' + process.arch, binary), path.join(resources, binary), ...(process.platform === 'darwin' ? ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] : []), binary];
   const temp = output + '.' + randomUUID() + '.mp4';
   try {
     for (const command of candidates) {
@@ -28,7 +28,7 @@ async function convert(input: string, output: string, resources: string): Promis
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     }
-    throw new Error('Para reproducir AVI instala FFmpeg y reinicia JA Proyecciones Lab.');
+    throw new Error('Motor AVI no disponible. Reinstala JA Proyecciones Lab con el instalador actualizado.');
   } finally {
     fs.rmSync(temp, { force: true });
   }

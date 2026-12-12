@@ -15,10 +15,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dist:win": "npm run build && electron-builder --win nsis --x64",
-    "dist:portable": "npm run build && electron-builder --win portable --x64",
-    "dist:mac": "npm run build && electron-builder --mac dmg zip --arm64 --x64",
-    "dist:mac-zip": "npm run build && electron-builder --mac zip --arm64 --x64"
+    "dist:win": "node scripts/prepare-ffmpeg.mjs win && npm run build && electron-builder --win nsis --x64",
+    "dist:portable": "node scripts/prepare-ffmpeg.mjs win && npm run build && electron-builder --win portable --x64",
+    "dist:mac": "node scripts/prepare-ffmpeg.mjs mac && npm run build && electron-builder --mac dmg zip --arm64 --x64",
+    "dist:mac-zip": "node scripts/prepare-ffmpeg.mjs mac && npm run build && electron-builder --mac zip --arm64 --x64"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",
