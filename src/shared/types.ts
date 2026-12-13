@@ -487,6 +487,13 @@ export interface OutputState {
   scene: ScenePayload | null;
   isBlack: boolean;
   isFrozen: boolean;
+  /** Exact captured frame (JPEG data URL) frozen on the public output while operator prepares/plays behind */
+  frozenSnapshotUrl?: string | null;
+  /** Fallback frozen scene metadata when no live window capture was available (e.g. local rehearsal) */
+  frozenScene?: ScenePayload | null;
+  frozenTextCleared?: boolean;
+  frozenShowLogoOverlay?: boolean;
+  frozenIsBlack?: boolean;
   showLogoOverlay: boolean;
   logoAssetId: string | null;
   logoMediaType?: 'image' | 'video' | null;

@@ -1956,9 +1956,31 @@ function registerIpcHandlers(): void {
     }, 3000);
     return router.getState();
   });
-  ipcMain.handle('outputs:action', (_evt, outputId: string, action) =>
-    router.setOutputAction(outputId, action)
-  );
+  ipcMain.handle('outputs:action', async (_evt, outputId: string, action) => {
+    if (action?.type === 'toggle-freeze') {
+      const currentState = router.getState();
+      const target = currentState.outputs.find((o) => o.id === outputId);
+      const willFreeze =
+        action.force !== undefined ? Boolean(action.force) : !Boolean(target?.isFrozen);
+      if (willFreeze && target && !(currentState.outputsLocked && !target.isLocalProgram)) {
+        let frozenSnapshotUrl: string | null = null;
+        try {
+          const win = outputWindows.get(outputId);
+          if (win && !win.isDestroyed() && win.isVisible()) {
+            const captured = await win.webContents.capturePage();
+            if (!captured.isEmpty()) {
+              const jpegBuf = captured.toJPEG(92);
+              frozenSnapshotUrl = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
+            }
+          }
+        } catch {
+          // Graceful fallback to frozenScene rendering if capturePage fails
+        }
+        return router.setOutputAction(outputId, { ...action, frozenSnapshotUrl });
+      }
+    }
+    return router.setOutputAction(outputId, action);
+  });
   ipcMain.handle(
     'outputs:stepPresentation',
     (_evt, opts: { outputId?: string; direction: 'next' | 'prev' | 'first' | 'last' }) =>
@@ -2124,7 +2146,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   // 1. Show Adobe / FreeShow-style JA Splash Window immediately (<100ms, crucial on USB!)
   const splash = createSplashWindow({
-    version: app.getVersion() || '1.26.2',
+    version: app.getVersion() || '1.27.0',
     isPortable: portableLayout.isPortable,
     iconPath: getEffectiveAppIconPath(),
   });

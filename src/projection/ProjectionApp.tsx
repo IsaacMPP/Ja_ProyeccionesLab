@@ -85,6 +85,12 @@ export const ProjectionApp: React.FC = () => {
       <SceneRenderer
         scene={myOutput?.scene ?? null}
         isBlack={myOutput?.isBlack ?? false}
+        isFrozen={myOutput?.isFrozen ?? false}
+        frozenSnapshotUrl={myOutput?.frozenSnapshotUrl ?? null}
+        frozenScene={myOutput?.frozenScene ?? null}
+        frozenTextCleared={myOutput?.frozenTextCleared ?? false}
+        frozenShowLogoOverlay={myOutput?.frozenShowLogoOverlay ?? false}
+        frozenIsBlack={myOutput?.frozenIsBlack ?? false}
         textCleared={myOutput?.textCleared ?? false}
         showLogoOverlay={myOutput?.showLogoOverlay ?? false}
         logoUrl={logoUrl}

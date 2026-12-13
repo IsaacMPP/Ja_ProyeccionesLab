@@ -404,10 +404,8 @@ export class OutputRouter {
         blockedReasons.push(`Salidas bloqueadas: «${out.label}» no recibe emisiones hasta desbloquear.`);
         continue;
       }
-      if (out.isFrozen) {
-        blockedReasons.push(`«${out.label}» está congelada; desactiva Congelar para actualizarla.`);
-        continue;
-      }
+      // Note: When out.isFrozen is true, publishing is intentionally ALLOWED so the new scene/video
+      // loads and plays behind the frozen visual layer (with audible audio + mute toggle) until unfrozen!
       allowedTargetIds.push(id);
     }
 
@@ -552,7 +550,7 @@ export class OutputRouter {
     outputId: string,
     action:
       | { type: 'toggle-black'; force?: boolean }
-      | { type: 'toggle-freeze'; force?: boolean }
+      | { type: 'toggle-freeze'; force?: boolean; frozenSnapshotUrl?: string | null }
       | { type: 'toggle-logo'; force?: boolean; logoAssetId?: string | null }
       | { type: 'clear-text' }
       | { type: 'clear-program' }
@@ -594,8 +592,31 @@ export class OutputRouter {
       switch (action.type) {
         case 'toggle-black':
           return { ...out, isBlack: action.force !== undefined ? action.force : !out.isBlack };
-        case 'toggle-freeze':
-          return { ...out, isFrozen: action.force !== undefined ? action.force : !out.isFrozen };
+        case 'toggle-freeze': {
+          const nextFrozen = action.force !== undefined ? action.force : !out.isFrozen;
+          if (nextFrozen) {
+            return {
+              ...out,
+              isFrozen: true,
+              frozenSnapshotUrl: action.frozenSnapshotUrl ?? out.frozenSnapshotUrl ?? null,
+              frozenScene: out.isFrozen ? (out.frozenScene ?? null) : (out.scene ?? null),
+              frozenTextCleared: out.isFrozen ? Boolean(out.frozenTextCleared) : out.textCleared,
+              frozenShowLogoOverlay: out.isFrozen
+                ? Boolean(out.frozenShowLogoOverlay)
+                : out.showLogoOverlay,
+              frozenIsBlack: out.isFrozen ? Boolean(out.frozenIsBlack) : out.isBlack,
+            };
+          }
+          return {
+            ...out,
+            isFrozen: false,
+            frozenSnapshotUrl: null,
+            frozenScene: null,
+            frozenTextCleared: false,
+            frozenShowLogoOverlay: false,
+            frozenIsBlack: false,
+          };
+        }
         case 'toggle-logo':
           return {
             ...out,
@@ -722,7 +743,7 @@ export class OutputRouter {
 
     const matchingAssetId = targetOut.scene.assetId;
     const nextOutputs = this.state.outputs.map((out) => {
-      if (out.role === 'operator' || out.isFrozen) return out;
+      if (out.role === 'operator') return out;
       if (this.state.outputsLocked && !out.isLocalProgram) return out;
       if (
         out.id !== targetOut.id &&

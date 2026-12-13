@@ -446,6 +446,12 @@ const LiveCaptureVideo: React.FC<{
 interface SceneRendererProps {
   scene: ScenePayload | null;
   isBlack?: boolean;
+  isFrozen?: boolean;
+  frozenSnapshotUrl?: string | null;
+  frozenScene?: ScenePayload | null;
+  frozenTextCleared?: boolean;
+  frozenShowLogoOverlay?: boolean;
+  frozenIsBlack?: boolean;
   textCleared?: boolean;
   showLogoOverlay?: boolean;
   logoUrl?: string | null;
@@ -1322,6 +1328,12 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
   const {
     scene,
     isBlack = false,
+    isFrozen = false,
+    frozenSnapshotUrl = null,
+    frozenScene = null,
+    frozenTextCleared = false,
+    frozenShowLogoOverlay = false,
+    frozenIsBlack = false,
     showLogoOverlay = false,
     logoUrl = null,
     logoMediaType = 'image',
@@ -1333,6 +1345,54 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     transitionMs = 450,
     showSafeZones = false,
   } = props;
+
+  // Keep the captured frozen frame mounted briefly during unfreeze so it crossfades smoothly
+  // out to reveal the live/playing scene underneath!
+  const [freezeLayer, setFreezeLayer] = useState<{
+    snapshotUrl: string | null;
+    scene: ScenePayload | null;
+    textCleared: boolean;
+    showLogoOverlay: boolean;
+    isBlack: boolean;
+    visible: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isPublicOutput) {
+      setFreezeLayer(null);
+      return;
+    }
+    if (isFrozen) {
+      setFreezeLayer({
+        snapshotUrl: frozenSnapshotUrl ?? null,
+        scene: frozenScene ?? null,
+        textCleared: Boolean(frozenTextCleared),
+        showLogoOverlay: Boolean(frozenShowLogoOverlay),
+        isBlack: Boolean(frozenIsBlack),
+        visible: true,
+      });
+      return;
+    }
+    // Unfreezing: smoothly fade out the frozen curtain over transitionMs
+    setFreezeLayer((prev) => (prev ? { ...prev, visible: false } : null));
+    if (transitionMs <= 0) {
+      setFreezeLayer(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setFreezeLayer(null);
+    }, transitionMs + 90);
+    return () => window.clearTimeout(timer);
+  }, [
+    isPublicOutput,
+    isFrozen,
+    frozenSnapshotUrl,
+    frozenScene,
+    frozenTextCleared,
+    frozenShowLogoOverlay,
+    frozenIsBlack,
+    transitionMs,
+  ]);
 
   const sceneKey = getSceneTransitionKey(scene, isPrivatePreview ? null : idleBackgroundUrl);
   const prevSceneRef = useRef<{
@@ -1517,6 +1577,48 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
               }}
             />
           )
+        )}
+
+        {/* Frozen Public Curtain (zIndex 55: hides live changes underneath while keeping audio alive, below Black F10) */}
+        {isPublicOutput && freezeLayer && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 55,
+              background: '#000',
+              pointerEvents: 'none',
+              opacity: freezeLayer.visible && !isBlack ? 1 : 0,
+              transition: transitionMs > 0 ? `opacity ${transitionMs}ms ease-in-out` : 'none',
+            }}
+          >
+            {freezeLayer.snapshotUrl ? (
+              <img
+                src={freezeLayer.snapshotUrl}
+                alt=""
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  display: 'block',
+                }}
+              />
+            ) : freezeLayer.isBlack ? (
+              <div style={{ width: '100%', height: '100%', background: '#000' }} />
+            ) : (
+              <SceneLayer
+                scene={freezeLayer.scene}
+                textCleared={freezeLayer.textCleared}
+                idleBackgroundUrl={idleBackgroundUrl}
+                idleBackgroundMediaType={idleBackgroundMediaType}
+                isPublicOutput={false}
+                isPrivatePreview={false}
+                outputMuted={true}
+                outputVolume={0}
+                session={null}
+              />
+            )}
+          </div>
         )}
 
         {/* Reversible Black Shutter */}

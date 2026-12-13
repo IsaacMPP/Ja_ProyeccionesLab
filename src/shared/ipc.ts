@@ -195,7 +195,7 @@ export interface JaProyeccionesAPI {
     outputId: string,
     action:
       | { type: 'toggle-black'; force?: boolean }
-      | { type: 'toggle-freeze'; force?: boolean }
+      | { type: 'toggle-freeze'; force?: boolean; frozenSnapshotUrl?: string | null }
       | { type: 'toggle-logo'; force?: boolean; logoAssetId?: string | null }
       | { type: 'clear-text' }
       | { type: 'clear-program' }

@@ -177,13 +177,26 @@ describe('OutputRouter — Multipantalla y aislamiento Preview/Program', () => {
     expect(p.showLogoOverlay).toBe(true);
     expect(p.logoAssetId).toBe('ja.emblema');
 
-    // Freeze prevents publish from overwriting until unfrozen
-    router.setOutputAction(principal.id, { type: 'toggle-freeze' });
+    // Freeze holds previous frame (frozenScene) while allowing live content to load behind until unfrozen
+    router.setOutputAction(principal.id, {
+      type: 'toggle-freeze',
+      frozenSnapshotUrl: 'data:image/jpeg;base64,/9j/mock-freeze',
+    });
     router.publishToOutputs({ scene: VIDEO_SCENE_A, targetOutputIds: [principal.id] });
-    expect(router.getState().outputs.find((o) => o.id === principal.id)!.scene?.id).toBe(BIBLE_SCENE.id);
+    p = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(p.isFrozen).toBe(true);
+    expect(p.frozenScene?.id).toBe(BIBLE_SCENE.id);
+    expect(p.frozenSnapshotUrl).toBe('data:image/jpeg;base64,/9j/mock-freeze');
+    expect(p.scene?.id).toBe(VIDEO_SCENE_A.id);
 
-    // Unfreeze then Clear Program
+    // Unfreeze reveals live scene, then Clear Program clears it
     router.setOutputAction(principal.id, { type: 'toggle-freeze' });
+    p = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(p.isFrozen).toBe(false);
+    expect(p.frozenScene).toBeNull();
+    expect(p.frozenSnapshotUrl).toBeNull();
+    expect(p.scene?.id).toBe(VIDEO_SCENE_A.id);
+
     router.setOutputAction(principal.id, { type: 'clear-program' });
     expect(router.getState().outputs.find((o) => o.id === principal.id)!.scene).toBeNull();
   });
@@ -349,5 +362,59 @@ describe('OutputRouter — Multipantalla y aislamiento Preview/Program', () => {
     // Explicit Black shutter still works even when idle background is set
     router.setOutputAction(principal.id, { type: 'toggle-black', force: true });
     expect(router.getState().outputs.find((o) => o.id === principal.id)!.isBlack).toBe(true);
+  });
+
+  it('T32: Freeze holds captured image on screen while video plays behind with toggleable audio, then unfreezes seamlessly', () => {
+    const router = new OutputRouter({ displays: DISPLAYS_3 });
+    const principal = router.getState().outputs.find((o) => o.role === 'principal')!;
+
+    // 1. Project initial Bible slide and freeze it with captured frame
+    router.publishToOutputs({ scene: BIBLE_SCENE, targetOutputIds: [principal.id] });
+    router.setOutputAction(principal.id, {
+      type: 'toggle-freeze',
+      force: true,
+      frozenSnapshotUrl: 'data:image/jpeg;base64,/9j/bible-frame',
+    });
+
+    // 2. Project a video while frozen -> video starts playing with audio ON behind frozen frame
+    router.publishToOutputs({ scene: VIDEO_SCENE_A, targetOutputIds: [principal.id] });
+    let p = router.getState().outputs.find((o) => o.id === principal.id)!;
+    const sessId = p.sessionId!;
+    expect(p.isFrozen).toBe(true);
+    expect(p.frozenSnapshotUrl).toBe('data:image/jpeg;base64,/9j/bible-frame');
+    expect(p.frozenScene?.id).toBe(BIBLE_SCENE.id);
+    expect(p.scene?.id).toBe(VIDEO_SCENE_A.id);
+    expect(p.muted).toBe(false); // Audio is audible by default
+    expect(router.getState().sessions[sessId].playing).toBe(true);
+
+    // Advance clock to 15s while frozen
+    router.reportOutputSessionProgress(principal.id, {
+      sessionId: sessId,
+      currentTime: 15,
+      duration: 180,
+      playing: true,
+    });
+
+    // 3. Operator can mute & unmute audio while output remains frozen
+    router.setOutputAction(principal.id, { type: 'set-mute', muted: true });
+    p = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(p.muted).toBe(true);
+    expect(p.isFrozen).toBe(true);
+
+    router.setOutputAction(principal.id, { type: 'set-mute', muted: false });
+    p = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(p.muted).toBe(false);
+    expect(p.isFrozen).toBe(true);
+
+    // 4. Unfreeze -> reveals running video at 15s without restarting session!
+    router.setOutputAction(principal.id, { type: 'toggle-freeze', force: false });
+    p = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(p.isFrozen).toBe(false);
+    expect(p.frozenSnapshotUrl).toBeNull();
+    expect(p.frozenScene).toBeNull();
+    expect(p.scene?.id).toBe(VIDEO_SCENE_A.id);
+    expect(p.sessionId).toBe(sessId);
+    expect(router.getState().sessions[sessId].currentTime).toBe(15);
+    expect(router.getState().sessions[sessId].playing).toBe(true);
   });
 });

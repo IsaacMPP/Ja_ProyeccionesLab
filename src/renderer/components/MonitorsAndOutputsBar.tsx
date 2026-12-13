@@ -629,13 +629,25 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
               <button
                 className={`btn bridge-action-sub ${inspectedOutput?.isFrozen ? 'btn-warn' : ''}`}
                 disabled={!inspectedOutput || inspectedOutput.role === 'operator'}
-                onClick={() =>
-                  inspectedOutput &&
-                  void window.jaProyecciones.setOutputAction(inspectedOutput.id, { type: 'toggle-freeze' })
+                onClick={async () => {
+                  if (!inspectedOutput) return;
+                  const wasFrozen = inspectedOutput.isFrozen;
+                  await window.jaProyecciones.setOutputAction(inspectedOutput.id, {
+                    type: 'toggle-freeze',
+                  });
+                  onNotify(
+                    wasFrozen
+                      ? `Salida «${inspectedOutput.label}» descongelada: mostrando contenido en vivo.`
+                      : `Salida «${inspectedOutput.label}» congelada: puedes cargar o reproducir contenido detrás y controlar su audio.`
+                  );
+                }}
+                title={
+                  inspectedOutput?.isFrozen
+                    ? 'Descongelar salida y revelar el contenido cargado detrás con fundido'
+                    : 'Congelar imagen actual en el proyector mientras cargas o reproduces contenido detrás'
                 }
-                title="Congelar salida inspeccionada"
               >
-                ❄ Cong.
+                {inspectedOutput?.isFrozen ? '❄ Descong.' : '❄ Cong.'}
               </button>
               <button
                 className={`btn bridge-action-sub ${liveState.outputsLocked ? 'btn-danger-solid' : ''}`}
@@ -711,7 +723,7 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                     <span className="pill-dot" /> {programPillLabel}
                   </span>
                   <div className="row" style={{ gap: 4, minWidth: 0, overflow: 'hidden' }}>
-                    {inspectedOutput?.isFrozen && <span className="badge badge-warn">Cong.</span>}
+                    {inspectedOutput?.isFrozen && <span className="badge badge-warn">❄ Congelado</span>}
                     {inspectedOutput?.isBlack && <span className="badge badge-danger">Negro</span>}
                     {inspectedOutput?.scene?.label && (
                       <span className="monitor-scene-tag" title={inspectedOutput.scene.label}>
@@ -727,6 +739,124 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                     ⛶
                   </button>
                 </div>
+
+                {/* Operator Freeze HUD: live scene runs behind while public sees frozen frame */}
+                {inspectedOutput?.isFrozen && (
+                  <>
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        position: 'absolute',
+                        left: 8,
+                        bottom: 8,
+                        zIndex: 30,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '4px 8px',
+                        borderRadius: 8,
+                        background: 'rgba(10, 22, 44, 0.9)',
+                        border: '1px solid rgba(250, 204, 21, 0.72)',
+                        boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+                        flexWrap: 'wrap',
+                        maxWidth: '68%',
+                      }}
+                    >
+                      <span style={{ fontSize: 10.5, fontWeight: 700, color: '#FACC15' }}>
+                        ❄ Público congelado
+                      </span>
+                      <button
+                        className={`btn btn-xs ${inspectedOutput.muted ? 'btn-danger' : ''}`}
+                        style={{ padding: '2px 6px', fontSize: 10.5 }}
+                        onClick={() =>
+                          void window.jaProyecciones.setOutputAction(inspectedOutput.id, {
+                            type: 'set-mute',
+                            muted: !inspectedOutput.muted,
+                          })
+                        }
+                        title={
+                          inspectedOutput.muted
+                            ? 'El audio está silenciado; clic para activarlo mientras sigue congelado'
+                            : 'El audio está activo; clic para mutearlo mientras sigue congelado'
+                        }
+                      >
+                        {inspectedOutput.muted ? '🔇 Muteado' : '🔊 Audio ON'}
+                      </button>
+                      <button
+                        className="btn btn-xs btn-primary"
+                        style={{ padding: '2px 7px', fontSize: 10.5 }}
+                        onClick={async () => {
+                          await window.jaProyecciones.setOutputAction(inspectedOutput.id, {
+                            type: 'toggle-freeze',
+                            force: false,
+                          });
+                          onNotify(`Salida «${inspectedOutput.label}» descongelada.`);
+                        }}
+                        title="Descongelar y mostrar al público el contenido que está corriendo detrás"
+                      >
+                        Descongelar
+                      </button>
+                    </div>
+
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      title="Imagen fija que está viendo el público actualmente"
+                      style={{
+                        position: 'absolute',
+                        right: 8,
+                        bottom: 8,
+                        width: '27%',
+                        minWidth: 78,
+                        maxWidth: 148,
+                        aspectRatio: '16 / 9',
+                        zIndex: 30,
+                        borderRadius: 6,
+                        overflow: 'hidden',
+                        border: '2px solid #FACC15',
+                        background: '#000',
+                        boxShadow: '0 4px 14px rgba(0,0,0,0.65)',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {inspectedOutput.frozenSnapshotUrl ? (
+                        <img
+                          src={inspectedOutput.frozenSnapshotUrl}
+                          alt="Imagen congelada en proyector"
+                          style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                        />
+                      ) : inspectedOutput.frozenIsBlack ? (
+                        <div style={{ width: '100%', height: '100%', background: '#000' }} />
+                      ) : (
+                        <SceneRenderer
+                          scene={inspectedOutput.frozenScene ?? null}
+                          textCleared={Boolean(inspectedOutput.frozenTextCleared)}
+                          idleBackgroundUrl={idleBackgroundUrl}
+                          idleBackgroundMediaType={idleBackgroundMediaType}
+                          isPublicOutput={false}
+                          isPrivatePreview={false}
+                          transitionMs={0}
+                          session={null}
+                        />
+                      )}
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 2,
+                          left: 3,
+                          padding: '1px 4px',
+                          borderRadius: 4,
+                          background: 'rgba(10, 22, 44, 0.88)',
+                          color: '#FACC15',
+                          fontSize: 9,
+                          fontWeight: 700,
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        Público ve
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
