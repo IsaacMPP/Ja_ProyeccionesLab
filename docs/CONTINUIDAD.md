@@ -3,6 +3,7 @@
 **Última actualización:** 2026-12-13  
 **Directorio de trabajo:** `C:\Users\poder\.gemini\antigravity\scratch\ja-proyecciones-lab`  
 **AppId / Datos aislados:** `mx.japroyecciones.lab` (`JA-Proyecciones-Datos\` en modo portable o `%APPDATA%\JA Proyecciones Lab\` en modo instalado)  
+**Versión SemVer actual (`package.json`):** `1.23.0` (incrementar `PATCH` en correcciones y `MINOR` en nuevas funciones en cada release)  
 **Ejecutable Portable Windows x64 (`release-v23`):** `release-v23\JA-Proyecciones-Lab-Portable-1.0.0-lab.1-x64.exe` (`162,904,623` bytes · SHA-256: `673B714B794984E0D3C32661619C6DB25F525C6B6183AEE7BF103BEA761F1053`)  
 **Instalador Windows x64 (`release-v23`):** `release-v23\JA-Proyecciones-Lab-Setup-1.0.0-lab.1-x64.exe` (`185,859,844` bytes · SHA-256: `0DDBD2B89D0A354A96223A994331F2C8FA6982CBB5A6190EFD2539683F304BED`)  
 **Ejecutable desempaquetado Portable (`release-v23`):** `release-v23\win-unpacked\JA Proyecciones Lab.exe` (`250,806,784` bytes · SHA-256: `FCB7C333A7815283D45A9D2AD61B71A5C3E6A4A03735B9D21220DBEEB4EB044A`, con `portable.flag` y `resources\ffmpeg\ffmpeg.exe`)  
