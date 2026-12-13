@@ -771,6 +771,25 @@ export class JaProyeccionesDatabase {
     return res[0].values.map((r) => JSON.parse(String(r[0])) as BibleStyleConfig);
   }
 
+  /**
+   * Resolves the authoritative active Bible style (with BG, font, colors & plate)
+   * across desktop restarts AND the local Wi-Fi Mobile/iPad Remote Control.
+   */
+  getActiveBibleStyle(): BibleStyleConfig {
+    const settings = this.getSettings();
+    const styles = this.listBibleStyles();
+    if (settings.activeBibleStyle) {
+      return { ...DEFAULT_BIBLE_STYLE, ...settings.activeBibleStyle };
+    }
+    if (settings.activeBibleStyleId) {
+      const byId = styles.find((s) => s.id === settings.activeBibleStyleId);
+      if (byId) return { ...DEFAULT_BIBLE_STYLE, ...byId };
+    }
+    const firstCustom = styles.find((s) => s.id !== DEFAULT_BIBLE_STYLE.id);
+    if (firstCustom) return { ...DEFAULT_BIBLE_STYLE, ...firstCustom };
+    return styles[0] ? { ...DEFAULT_BIBLE_STYLE, ...styles[0] } : { ...DEFAULT_BIBLE_STYLE };
+  }
+
   saveBibleStyle(style: BibleStyleConfig): BibleStyleConfig {
     this.db.run(`INSERT OR REPLACE INTO bible_styles (id, data) VALUES (?, ?)`, [
       style.id,
@@ -1006,6 +1025,7 @@ export class JaProyeccionesDatabase {
       candidates: this.listCandidates(),
       slides: this.listSlides(),
       bibleStyles: this.listBibleStyles(),
+      customTemplates: this.listCustomTemplates(),
       songs: this.listSongs(),
     };
   }
@@ -1038,7 +1058,7 @@ export class JaProyeccionesDatabase {
               `INSERT INTO ${table} (id, event_id, data, updated_at) VALUES (?, ?, ?, ?)`,
               [String(rec.id), String(extraCol(rec)), JSON.stringify(rec), String(rec.updatedAt || new Date().toISOString())]
             );
-          } else if (table === 'bible_styles') {
+          } else if (table === 'bible_styles' || table === 'custom_templates') {
             this.db.run(`INSERT INTO ${table} (id, data) VALUES (?, ?)`, [String(rec.id), JSON.stringify(rec)]);
           } else {
             this.db.run(`INSERT INTO ${table} (id, data, updated_at) VALUES (?, ?, ?)`, [
@@ -1056,6 +1076,7 @@ export class JaProyeccionesDatabase {
       if (Array.isArray(p.candidates)) replaceTable('candidates', p.candidates, (r) => r.eventId || 'evento-general');
       if (Array.isArray(p.slides)) replaceTable('slides', p.slides);
       if (Array.isArray(p.bibleStyles)) replaceTable('bible_styles', p.bibleStyles);
+      if (Array.isArray(p.customTemplates)) replaceTable('custom_templates', p.customTemplates);
       if (Array.isArray(p.songs)) replaceTable('songs', p.songs);
 
       this.db.run('COMMIT');

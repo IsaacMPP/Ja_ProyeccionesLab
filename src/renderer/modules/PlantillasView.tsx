@@ -24,7 +24,7 @@ interface Props {
   customTemplates: ManualTextSlideData[];
   initialTab?: 'culto' | 'ideales-umse';
   onRefreshAssets: () => Promise<void>;
-  onSaveCustomTemplate: (tpl: ManualTextSlideData) => Promise<void>;
+  onSaveCustomTemplate: (tpl: ManualTextSlideData) => Promise<ManualTextSlideData>;
   onDeleteCustomTemplate: (id: string) => Promise<void>;
   onPrepareScene: (scene: ScenePayload) => void;
   onPublishScene: (scene: ScenePayload) => void;
@@ -824,9 +824,10 @@ export const PlantillasView: React.FC<Props> = ({
                 className="btn btn-sm btn-primary"
                 style={{ flex: 1 }}
                 onClick={async () => {
-                  await onSaveCustomTemplate({ ...editingTpl, hidden: false });
-                  onPrepareScene(buildSceneFromManualText(editingTpl, { id: editingTpl.id }));
-                  onNotify(`«${editingTpl.title}» guardado.`);
+                  const saved = await onSaveCustomTemplate({ ...editingTpl, hidden: false });
+                  setEditingTpl(saved);
+                  onPrepareScene(buildSceneFromManualText(saved, { id: saved.id }));
+                  onNotify(`«${saved.title}» guardado.`);
                 }}
               >
                 💾 Guardar
@@ -835,8 +836,9 @@ export const PlantillasView: React.FC<Props> = ({
                 className="btn btn-sm btn-live"
                 style={{ flex: 1 }}
                 onClick={async () => {
-                  await onSaveCustomTemplate({ ...editingTpl, hidden: false });
-                  onPublishScene(buildSceneFromManualText(editingTpl, { id: editingTpl.id }));
+                  const saved = await onSaveCustomTemplate({ ...editingTpl, hidden: false });
+                  setEditingTpl(saved);
+                  onPublishScene(buildSceneFromManualText(saved, { id: saved.id }));
                 }}
               >
                 ▶ Guardar y Proyectar

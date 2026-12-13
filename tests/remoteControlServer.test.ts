@@ -261,4 +261,121 @@ describe('T33: Local Wi-Fi Web Remote Control Server (Operator + Preacher + PIN 
     );
     expect(thumbVid.status).toBe(404);
   });
+
+  it('T35: persists active Bible theme BG & custom template BG across app restarts and applies them when projecting from Mobile Remote', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ja-bible-bg-test-'));
+    tempDirs.push(tmpDir);
+    const dbPath = path.join(tmpDir, 'test.sqlite');
+
+    // 1. First session: user configures a Bible theme with a custom image BG + custom template with BG
+    const db1 = new JaProyeccionesDatabase({
+      dbFilePath: dbPath,
+      managedMediaRoot: path.join(tmpDir, 'managed'),
+    });
+    await db1.initialize();
+
+    db1.importBibleVersion(
+      {
+        id: 'bib-rv60',
+        name: 'Reina-Valera 1960',
+        abbreviation: 'RV60',
+        source: 'json',
+        copyrightNotice: 'Prueba',
+        importedAt: new Date().toISOString(),
+        verseCount: 1,
+      },
+      [{ book: 'Salmos', chapter: 23, verse: 1, text: 'Jehová es mi pastor; nada me faltará.' }]
+    );
+
+    const customBibleStyle = {
+      id: 'style-iglesia-bg',
+      name: 'Tema Iglesia con Fondo',
+      fontFamily: 'Georgia, Cambria, serif',
+      fontSize: 4.1,
+      fontWeight: 'bold' as const,
+      textColor: '#FFFFFF',
+      referenceColor: '#FFD100',
+      lineHeight: 1.5,
+      textAlign: 'center' as const,
+      verticalAlign: 'center' as const,
+      safeMarginPct: 7,
+      plateColor: '#071B35',
+      plateOpacity: 0.55,
+      backgroundType: 'image' as const,
+      backgroundColor: '#000000',
+      backgroundGradient: '',
+      backgroundAssetId: 'bg-iglesia-hero',
+      backgroundImageFit: 'cover' as const,
+      backgroundOpacity: 0.9,
+      showReference: true,
+      showVersion: true,
+      versesPerSlide: 1 as const,
+      textShadow: true,
+    };
+    db1.saveBibleStyle(customBibleStyle);
+    db1.updateSettings({
+      activeBibleStyleId: customBibleStyle.id,
+      activeBibleStyle: customBibleStyle,
+    });
+
+    db1.saveCustomTemplate({
+      id: 'tpl-bienvenida-bg',
+      kind: 'template',
+      ministry: 'general',
+      title: 'Bienvenidos Iglesia',
+      body: 'Feliz Sábado',
+      sourcePages: [],
+      style: customBibleStyle,
+    });
+
+    // 2. Simulate full app close & reopen with a brand-new SQLite instance reading from disk
+    const db2 = new JaProyeccionesDatabase({
+      dbFilePath: dbPath,
+      managedMediaRoot: path.join(tmpDir, 'managed'),
+    });
+    await db2.initialize();
+
+    const restoredStyle = db2.getActiveBibleStyle();
+    expect(restoredStyle.id).toBe('style-iglesia-bg');
+    expect(restoredStyle.backgroundType).toBe('image');
+    expect(restoredStyle.backgroundAssetId).toBe('bg-iglesia-hero');
+    expect(restoredStyle.fontFamily).toBe('Georgia, Cambria, serif');
+
+    const restoredTpl = db2.listCustomTemplates().find((t) => t.id === 'tpl-bienvenida-bg');
+    expect(restoredTpl?.style?.backgroundType).toBe('image');
+    expect(restoredTpl?.style?.backgroundAssetId).toBe('bg-iglesia-hero');
+
+    // 3. Project Bible verse from Mobile Remote Control -> MUST inherit exact saved BG & typography!
+    const router = new OutputRouter({ displays: DISPLAYS });
+    const principal = router.getState().outputs.find((o) => o.role === 'principal')!;
+    const server = new RemoteControlServer({
+      db: db2,
+      router,
+      appVersion: '1.29.1',
+      getIconPngPath: () => null,
+      captureOutputFrame: async () => null,
+    });
+    activeServers.push(server);
+    const st = await server.start({ port: 0, pinEnabled: false });
+    const baseUrl = `http://127.0.0.1:${st.port}`;
+
+    const projRes = await fetch(`${baseUrl}/api/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'project-bible',
+        versionId: 'bib-rv60',
+        book: 'Salmos',
+        chapter: 23,
+        verseStart: 1,
+        verseEnd: 1,
+      }),
+    });
+    expect(projRes.status).toBe(200);
+    const liveOut = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(liveOut.scene?.type).toBe('bible');
+    expect(liveOut.scene?.bible?.style?.backgroundType).toBe('image');
+    expect(liveOut.scene?.bible?.style?.backgroundAssetId).toBe('bg-iglesia-hero');
+    expect(liveOut.scene?.bible?.style?.fontFamily).toBe('Georgia, Cambria, serif');
+  });
 });

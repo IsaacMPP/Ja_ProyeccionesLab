@@ -996,7 +996,7 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
                 width: '100%',
                 height: '100%',
                 objectFit: st.backgroundImageFit || 'cover',
-                opacity: st.backgroundOpacity,
+                opacity: st.backgroundOpacity ?? 1,
               }}
             />
           )}
@@ -1121,7 +1121,7 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
                 width: '100%',
                 height: '100%',
                 objectFit: st.backgroundImageFit || 'cover',
-                opacity: st.backgroundOpacity,
+                opacity: st.backgroundOpacity ?? 1,
               }}
             />
           )}

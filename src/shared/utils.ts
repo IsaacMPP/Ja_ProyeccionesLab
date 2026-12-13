@@ -193,6 +193,8 @@ export function createDefaultSettings(managedMediaRoot = ''): Settings {
     remoteControlPort: 43120,
     remoteControlPinEnabled: true,
     remoteControlPin: '2026',
+    activeBibleStyleId: DEFAULT_BIBLE_STYLE.id,
+    activeBibleStyle: null,
   };
 }
 

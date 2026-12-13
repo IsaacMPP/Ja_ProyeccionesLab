@@ -572,6 +572,9 @@ export interface Settings {
   remoteControlPort?: number;
   remoteControlPinEnabled?: boolean;
   remoteControlPin?: string;
+  /** Persisted active Bible theme ID & snapshot so BG/typography survive restarts and apply on Mobile Remote */
+  activeBibleStyleId?: string | null;
+  activeBibleStyle?: BibleStyleConfig | null;
 }
 
 export type RemoteControlMode = 'operator' | 'preacher';

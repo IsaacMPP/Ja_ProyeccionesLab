@@ -1139,8 +1139,7 @@ export class RemoteControlServer {
   }
 
   private getActiveBibleStyle(): BibleStyleConfig {
-    const styles = this.deps.db.listBibleStyles();
-    return styles[0] ?? DEFAULT_BIBLE_STYLE;
+    return this.deps.db.getActiveBibleStyle();
   }
 
   private buildAssetScene(asset: Asset): ScenePayload {

@@ -1112,6 +1112,8 @@ export const App: React.FC = () => {
               liveState={liveState}
               bibleVersions={bibleVersions}
               bibleStyles={bibleStyles}
+              activeBibleStyleId={settings.activeBibleStyleId}
+              savedActiveBibleStyle={settings.activeBibleStyle}
               backgroundAssets={assets}
               onRefreshBible={async () => {
                 setBibleVersions(await window.jaProyecciones.listBibleVersions());
@@ -1121,11 +1123,35 @@ export const App: React.FC = () => {
               }}
               onSaveBibleStyle={async (style) => {
                 await window.jaProyecciones.saveBibleStyle(style);
-                setBibleStyles(await window.jaProyecciones.listBibleStyles());
+                const [styles, nextStg] = await Promise.all([
+                  window.jaProyecciones.listBibleStyles(),
+                  window.jaProyecciones.updateSettings({
+                    activeBibleStyleId: style.id,
+                    activeBibleStyle: style,
+                  }),
+                ]);
+                setBibleStyles(styles);
+                setSettings(nextStg);
               }}
               onDeleteBibleStyle={async (id) => {
                 await window.jaProyecciones.deleteBibleStyle(id);
-                setBibleStyles(await window.jaProyecciones.listBibleStyles());
+                const styles = await window.jaProyecciones.listBibleStyles();
+                setBibleStyles(styles);
+                if (settings.activeBibleStyleId === id) {
+                  const fallback = styles[0] ?? null;
+                  const nextStg = await window.jaProyecciones.updateSettings({
+                    activeBibleStyleId: fallback?.id ?? null,
+                    activeBibleStyle: fallback,
+                  });
+                  setSettings(nextStg);
+                }
+              }}
+              onPersistActiveBibleStyle={async (style) => {
+                const nextStg = await window.jaProyecciones.updateSettings({
+                  activeBibleStyleId: style.id,
+                  activeBibleStyle: style,
+                });
+                setSettings(nextStg);
               }}
               onPrepareScene={handlePrepareScene}
               onPublishScene={handlePublishScene}
@@ -1377,8 +1403,9 @@ export const App: React.FC = () => {
               initialTab={plantillasTab}
               onRefreshAssets={async () => setAssets(await window.jaProyecciones.listAssets())}
               onSaveCustomTemplate={async (tpl) => {
-                await window.jaProyecciones.saveCustomTemplate(tpl);
+                const saved = await window.jaProyecciones.saveCustomTemplate(tpl);
                 setCustomTemplates(await window.jaProyecciones.listCustomTemplates());
+                return saved;
               }}
               onDeleteCustomTemplate={async (id) => {
                 await window.jaProyecciones.deleteCustomTemplate(id);

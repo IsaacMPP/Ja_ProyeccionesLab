@@ -125,11 +125,14 @@ interface Props {
   liveState: LiveState;
   bibleVersions: BibleVersion[];
   bibleStyles: BibleStyleConfig[];
+  activeBibleStyleId?: string | null;
+  savedActiveBibleStyle?: BibleStyleConfig | null;
   backgroundAssets: Asset[];
   onRefreshBible: () => Promise<void>;
   onRefreshAssets: () => Promise<void>;
   onSaveBibleStyle: (style: BibleStyleConfig) => Promise<void>;
   onDeleteBibleStyle: (id: string) => Promise<void>;
+  onPersistActiveBibleStyle: (style: BibleStyleConfig) => Promise<void>;
   onPrepareScene: (scene: ScenePayload) => void;
   onPublishScene: (scene: ScenePayload) => void;
   onAddBibleToProgram?: (opts: {
@@ -152,11 +155,14 @@ export const BibliaView: React.FC<Props> = ({
   liveState,
   bibleVersions,
   bibleStyles,
+  activeBibleStyleId,
+  savedActiveBibleStyle,
   backgroundAssets,
   onRefreshBible,
   onRefreshAssets,
   onSaveBibleStyle,
   onDeleteBibleStyle,
+  onPersistActiveBibleStyle,
   onPrepareScene,
   onPublishScene,
   onAddBibleToProgram,
@@ -186,9 +192,39 @@ export const BibliaView: React.FC<Props> = ({
   const [showStyleEditor, setShowStyleEditor] = useState(false);
   const lastLiveBibleIdRef = useRef<string | null>(null);
 
-  const [activeStyle, setActiveStyle] = useState<BibleStyleConfig>(
-    bibleStyles[0] ?? DEFAULT_BIBLE_STYLE
-  );
+  const resolveStoredBibleStyle = (): BibleStyleConfig => {
+    if (savedActiveBibleStyle) {
+      return { ...DEFAULT_BIBLE_STYLE, ...savedActiveBibleStyle };
+    }
+    if (activeBibleStyleId) {
+      const byId = bibleStyles.find((s) => s.id === activeBibleStyleId);
+      if (byId) return { ...DEFAULT_BIBLE_STYLE, ...byId };
+    }
+    const firstCustom = bibleStyles.find((s) => s.id !== DEFAULT_BIBLE_STYLE.id);
+    if (firstCustom) return { ...DEFAULT_BIBLE_STYLE, ...firstCustom };
+    return bibleStyles[0]
+      ? { ...DEFAULT_BIBLE_STYLE, ...bibleStyles[0] }
+      : { ...DEFAULT_BIBLE_STYLE };
+  };
+
+  const hasLocalStyleEditRef = useRef(false);
+  const stylePersistTimerRef = useRef<number | null>(null);
+  const [activeStyle, setActiveStyle] = useState<BibleStyleConfig>(resolveStoredBibleStyle);
+
+  // Hydrate persisted Bible theme/BG once SQLite finishes loading asynchronously on startup
+  useEffect(() => {
+    if (hasLocalStyleEditRef.current) return;
+    const stored = resolveStoredBibleStyle();
+    setActiveStyle(stored);
+  }, [savedActiveBibleStyle, activeBibleStyleId, bibleStyles]);
+
+  useEffect(() => {
+    return () => {
+      if (stylePersistTimerRef.current !== null) {
+        window.clearTimeout(stylePersistTimerRef.current);
+      }
+    };
+  }, []);
 
   // Manual fallback
   const [manualRef, setManualRef] = useState('');
@@ -333,11 +369,26 @@ export const BibliaView: React.FC<Props> = ({
   const activeVerseList = searchResults ?? verses;
 
   // BIB-05: Updating style immediately updates Vista Previa ONLY (never Programa!)
-  const updateStyleDraft = (patch: Partial<BibleStyleConfig>) => {
+  // AND auto-persists activeBibleStyle to SQLite so BG/settings survive restarts and apply on Mobile Remote.
+  const updateStyleDraft = (patch: Partial<BibleStyleConfig>, immediatePersist = false) => {
+    hasLocalStyleEditRef.current = true;
     const next = { ...activeStyle, ...patch };
     setActiveStyle(next);
     const scene = buildVerseGroupScene(activeVerseList, selectedVerseIdx, rangeEndIdx, next);
     if (scene) onPrepareScene(scene);
+
+    if (stylePersistTimerRef.current !== null) {
+      window.clearTimeout(stylePersistTimerRef.current);
+      stylePersistTimerRef.current = null;
+    }
+    if (immediatePersist) {
+      void onPersistActiveBibleStyle(next);
+    } else {
+      stylePersistTimerRef.current = window.setTimeout(() => {
+        stylePersistTimerRef.current = null;
+        void onPersistActiveBibleStyle(next);
+      }, 280);
+    }
   };
 
   // BIB-06: Click NEVER publishes — always prepares privately in Vista Previa!
@@ -545,8 +596,8 @@ export const BibliaView: React.FC<Props> = ({
     const picked = await window.jaProyecciones.pickBackgroundImageFile();
     if (!picked) return;
     await onRefreshAssets();
-    updateStyleDraft({ backgroundType: 'image', backgroundAssetId: picked.id });
-    onNotify(`Imagen de fondo «${picked.displayName}» aplicada en Vista Previa.`);
+    updateStyleDraft({ backgroundType: 'image', backgroundAssetId: picked.id }, true);
+    onNotify(`Imagen de fondo «${picked.displayName}» aplicada y guardada como fondo activo de Biblia.`);
   };
 
   const handleApplyStyleToProgram = async () => {
@@ -768,7 +819,7 @@ export const BibliaView: React.FC<Props> = ({
                     e.target.value === DEFAULT_BIBLE_STYLE.id
                       ? DEFAULT_BIBLE_STYLE
                       : bibleStyles.find((s) => s.id === e.target.value);
-                  if (found) updateStyleDraft(found);
+                  if (found) updateStyleDraft({ ...DEFAULT_BIBLE_STYLE, ...found }, true);
                 }}
               >
                 <option value={DEFAULT_BIBLE_STYLE.id}>{DEFAULT_BIBLE_STYLE.name}</option>
@@ -806,9 +857,10 @@ export const BibliaView: React.FC<Props> = ({
                     id,
                     name: activeStyle.name.trim() || 'Estilo personalizado',
                   };
+                  hasLocalStyleEditRef.current = true;
                   await onSaveBibleStyle(toSave);
                   setActiveStyle(toSave);
-                  onNotify(`Plantilla «${toSave.name}» guardada.`);
+                  onNotify(`Plantilla «${toSave.name}» guardada y fijada como tema activo.`);
                 }}
               >
                 Guardar plantilla
@@ -816,7 +868,7 @@ export const BibliaView: React.FC<Props> = ({
               <button
                 className="btn btn-xs"
                 onClick={() => {
-                  updateStyleDraft({ ...DEFAULT_BIBLE_STYLE });
+                  updateStyleDraft({ ...DEFAULT_BIBLE_STYLE }, true);
                   onNotify('Estilo restablecido a plantilla base.');
                 }}
               >
@@ -1031,7 +1083,7 @@ export const BibliaView: React.FC<Props> = ({
                   className="select"
                   value={activeStyle.backgroundAssetId ?? ''}
                   onChange={(e) =>
-                    updateStyleDraft({ backgroundAssetId: e.target.value || undefined })
+                    updateStyleDraft({ backgroundAssetId: e.target.value || undefined }, true)
                   }
                 >
                   <option value="">— Elegir de Fondos —</option>
