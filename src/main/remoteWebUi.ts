@@ -455,7 +455,7 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
 
       <div>
         <div id="pinSection">
-          <div style="text-align:center;font-size:12px;color:var(--muted);font-weight:600;">PIN de seguridad (4 dígitos)</div>
+          <div id="pinLabel" style="text-align:center;font-size:12px;color:var(--muted);font-weight:600;">PIN de seguridad (4 dígitos)</div>
           <div class="pin-display" id="pinDisplay">
             <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
           </div>
@@ -574,7 +574,7 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
               <button class="btn btn-xs" id="trPlay" type="button" onclick="togglePlaySession()">▶</button>
               <button class="btn btn-xs" type="button" onclick="sendAction({type:'session-cmd',action:'stop'})">⏹</button>
               <span class="time-txt" id="trTime">00:00 / 00:00</span>
-              <input class="slider" id="trSeek" type="range" min="0" max="100" value="0" onchange="seekSession(this.value)" />
+              <input class="slider" id="trSeek" type="range" min="0" max="100" value="0" onpointerdown="isSeeking=true" ontouchstart="isSeeking=true" oninput="isSeeking=true;document.getElementById('trTime').textContent=fmtTime(this.value)+' / '+fmtTime(this.max)" onchange="isSeeking=false;seekSession(this.value)" onpointerup="isSeeking=false" onblur="isSeeking=false" />
               <button class="btn btn-xs" id="trMute" type="button" onclick="sendAction({type:'set-mute'})">🔊</button>
             </div>
 
@@ -647,7 +647,9 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
     let viewMode = localStorage.getItem(LS_VIEW) || 'grid'; // 'grid' | 'list'
     let bibleViewMode = 'read'; // 'read' | 'grid'
     let pinValue = '';
+    let pinLength = 4;
     let pinRequired = true;
+    let isSeeking = false;
     let authToken = localStorage.getItem(LS_TOKEN) || '';
     let liveState = null;
     let evtSource = null;
@@ -662,6 +664,16 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
 
     function esc(s) {
       return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function escJs(s) {
+      return String(s == null ? '' : s)
+        .replace(/\\\\/g, '\\\\\\\\')
+        .replace(/'/g, "\\\\'")
+        .replace(/"/g, '&quot;')
+        .replace(/\\r/g, ' ')
+        .replace(/\\n/g, ' ')
+        .replace(/</g, '\\\\u003c')
+        .replace(/>/g, '\\\\u003e');
     }
     function thumbUrl(assetId) {
       return '/api/asset-thumb?id=' + encodeURIComponent(assetId) + '&token=' + encodeURIComponent(authToken);
@@ -703,6 +715,15 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
       document.getElementById('modeOpBtn').classList.toggle('selected', m === 'operator');
       document.getElementById('modePrBtn').classList.toggle('selected', m === 'preacher');
     }
+    function buildPinDots() {
+      const disp = document.getElementById('pinDisplay');
+      const lbl = document.getElementById('pinLabel');
+      if (lbl) lbl.textContent = 'PIN de seguridad (' + pinLength + ' dígitos)';
+      if (disp) {
+        disp.innerHTML = Array.from({ length: pinLength }, () => '<div class="pin-dot"></div>').join('');
+      }
+      renderPinDots();
+    }
     function renderPinDots() {
       document.querySelectorAll('#pinDisplay .pin-dot').forEach((d, i) => {
         d.textContent = i < pinValue.length ? '●' : '';
@@ -710,10 +731,10 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
       });
     }
     function tapKey(k) {
-      if (pinValue.length >= 6) return;
+      if (pinValue.length >= pinLength) return;
       pinValue += k;
       renderPinDots();
-      if (pinValue.length === 4) doLogin();
+      if (pinValue.length === pinLength) doLogin();
     }
     function backPin() { pinValue = pinValue.slice(0, -1); renderPinDots(); }
     function clearPin() { pinValue = ''; renderPinDots(); }
@@ -731,6 +752,8 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
         const res = await fetch('/api/info');
         const info = await res.json();
         pinRequired = !!info.pinRequired;
+        pinLength = Math.max(4, Math.min(6, Number(info.pinLength) || 4));
+        buildPinDots();
         document.getElementById('pinSection').classList.toggle('hidden', !pinRequired);
 
         if (authToken) {
@@ -901,10 +924,12 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
       if (st.session) {
         tr.classList.remove('hidden');
         document.getElementById('trPlay').textContent = st.session.playing ? '⏸' : '▶';
-        document.getElementById('trTime').textContent = fmtTime(st.session.currentTime) + ' / ' + fmtTime(st.session.duration);
-        const seek = document.getElementById('trSeek');
-        seek.max = Math.max(1, Math.floor(st.session.duration || 1));
-        seek.value = Math.min(seek.max, Math.floor(st.session.currentTime || 0));
+        if (!isSeeking) {
+          document.getElementById('trTime').textContent = fmtTime(st.session.currentTime) + ' / ' + fmtTime(st.session.duration);
+          const seek = document.getElementById('trSeek');
+          seek.max = Math.max(1, Math.floor(st.session.duration || 1));
+          seek.value = Math.min(seek.max, Math.floor(st.session.currentTime || 0));
+        }
         const tm = document.getElementById('trMute');
         tm.textContent = out && out.muted ? '🔇' : '🔊';
         tm.classList.toggle('btn-danger', !!(out && out.muted));
@@ -1011,16 +1036,16 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
           html += '<div class="list-item ' + (isLive ? 'is-live' : '') + '">' +
             '<div class="item-main"><div class="item-title">' + esc(c.title) + '</div><div class="item-sub">' + esc(c.type) + '</div></div>' +
             '<div class="item-acts">' +
-              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-cue\\',programId:\\'' + esc(active.id) + '\\',blockId:\\'' + esc(blk.id) + '\\',cueId:\\'' + esc(c.id) + '\\',previewOnly:true})">👁</button>' +
-              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-cue\\',programId:\\'' + esc(active.id) + '\\',blockId:\\'' + esc(blk.id) + '\\',cueId:\\'' + esc(c.id) + '\\'})">▶</button>' +
+              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-cue\\',programId:\\'' + escJs(active.id) + '\\',blockId:\\'' + escJs(blk.id) + '\\',cueId:\\'' + escJs(c.id) + '\\',previewOnly:true})">👁</button>' +
+              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-cue\\',programId:\\'' + escJs(active.id) + '\\',blockId:\\'' + escJs(blk.id) + '\\',cueId:\\'' + escJs(c.id) + '\\'})">▶</button>' +
             '</div></div>';
         });
       });
       body.innerHTML = html;
     }
 
-    // 2) BIBLE TAB (Enhanced Reading Cards + Quick Grid Mode)
-    async function renderBibleTab() {
+    // 2) BIBLE TAB (Enhanced Reading Cards + Quick Grid Mode — preserves search input so mobile keyboard never closes!)
+    async function renderBibleTab(resultsOnly) {
       const body = document.getElementById('opTabBody');
       const params = new URLSearchParams({ tab: 'bibles' });
       if (bibleState.versionId) params.set('versionId', bibleState.versionId);
@@ -1046,18 +1071,9 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
       const verses = data.verses || [];
       const liveRef = liveState && liveState.output && liveState.output.scene ? liveState.output.scene.bibleRef : null;
 
-      let html = '<div class="sticky-toolbar">' +
-        '<div class="search-row">' +
-          '<input class="input" id="bibSearchInput" placeholder="Buscar cita (Juan 3:15-18) o texto..." value="' + esc(bibleState.query) + '" oninput="onBibleSearch(this.value)" />' +
-          (bibleState.query ? '<button class="btn btn-sm" onclick="clearBibleSearch()">✕</button>' : '') +
-          '<div class="view-toggle">' +
-            '<button type="button" class="' + (bibleViewMode === 'read' ? 'active' : '') + '" onclick="bibleViewMode=\\'read\\';renderBibleTab()" title="Lectura de versículos">📄</button>' +
-            '<button type="button" class="' + (bibleViewMode === 'grid' ? 'active' : '') + '" onclick="bibleViewMode=\\'grid\\';renderBibleTab()" title="Cuadrícula rápida">⊞</button>' +
-          '</div>' +
-        '</div>';
-
+      let resHtml = '';
       if (!bibleState.query) {
-        html += '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        resHtml += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' +
           '<select class="select" style="flex:0.8;min-width:86px;" onchange="onBibleVersion(this.value)">' +
           versions.map((v) => '<option value="' + esc(v.id) + '" ' + (v.id === bibleState.versionId ? 'selected' : '') + '>' + esc(v.abbreviation || v.name) + '</option>').join('') +
           '</select>' +
@@ -1068,50 +1084,48 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
           (data.chapters || []).map((c) => '<option value="' + c + '" ' + (c === bibleState.chapter ? 'selected' : '') + '>Cap ' + c + '</option>').join('') +
           '</select></div>';
       }
-      html += '</div>';
 
       if (bibleState.query && verses.length > 1) {
         const sameChap = verses.every((v) => v.book === verses[0].book && v.chapter === verses[0].chapter);
         if (sameChap) {
           const minV = Math.min(...verses.map((v) => v.verse)), maxV = Math.max(...verses.map((v) => v.verse));
-          html += '<button class="btn btn-gold" style="width:100%;margin-bottom:10px;" onclick="projectBible(\\'' + esc(verses[0].book) + '\\',' + verses[0].chapter + ',' + minV + ',' + maxV + ',false)">▶ Proyectar rango (' + esc(verses[0].book) + ' ' + verses[0].chapter + ':' + minV + '-' + maxV + ')</button>';
+          resHtml += '<button class="btn btn-gold" style="width:100%;margin-bottom:10px;" onclick="projectBible(\\'' + escJs(verses[0].book) + '\\',' + verses[0].chapter + ',' + minV + ',' + maxV + ',false)">▶ Proyectar rango (' + esc(verses[0].book) + ' ' + verses[0].chapter + ':' + minV + '-' + maxV + ')</button>';
         }
       }
 
       if (!bibleState.query && bibleViewMode === 'grid') {
-        // Quick Matrix Grid Mode (Books + Chapters + Verses + Instant Card)
         const picked = verses.find((v) => v.verse === bibleState.selectedVerse) || verses[0] || null;
         if (picked) {
-          html += '<div class="verse-card ' + (liveRef === (picked.book + ' ' + picked.chapter + ':' + picked.verse) ? 'is-live' : '') + '">' +
+          resHtml += '<div class="verse-card ' + (liveRef === (picked.book + ' ' + picked.chapter + ':' + picked.verse) ? 'is-live' : '') + '">' +
             '<div class="verse-head"><span class="verse-ref">' + esc(picked.book) + ' ' + picked.chapter + ':' + picked.verse + '</span>' +
             '<div class="item-acts">' +
-              '<button class="btn btn-sm" onclick="event.stopPropagation();projectBible(\\'' + esc(picked.book) + '\\',' + picked.chapter + ',' + picked.verse + ',' + picked.verse + ',true)">👁 Previa</button>' +
-              '<button class="btn btn-sm btn-gold" onclick="event.stopPropagation();projectBible(\\'' + esc(picked.book) + '\\',' + picked.chapter + ',' + picked.verse + ',' + picked.verse + ',false)">▶ Proyectar</button>' +
+              '<button class="btn btn-sm" onclick="event.stopPropagation();projectBible(\\'' + escJs(picked.book) + '\\',' + picked.chapter + ',' + picked.verse + ',' + picked.verse + ',true)">👁 Previa</button>' +
+              '<button class="btn btn-sm btn-gold" onclick="event.stopPropagation();projectBible(\\'' + escJs(picked.book) + '\\',' + picked.chapter + ',' + picked.verse + ',' + picked.verse + ',false)">▶ Proyectar</button>' +
             '</div></div>' +
             '<div class="verse-body">' + esc(picked.text) + '</div></div>';
         }
-        html += '<div class="section-hdr">Versículos — ' + esc(bibleState.book) + ' ' + bibleState.chapter + '</div>' +
+        resHtml += '<div class="section-hdr">Versículos — ' + esc(bibleState.book) + ' ' + bibleState.chapter + '</div>' +
           '<div class="bible-num-grid">' +
           verses.map((v) => '<button class="num-cell ' + (picked && picked.verse === v.verse ? 'active' : '') + '" onclick="pickGridVerse(' + v.verse + ')">' + v.verse + '</button>').join('') +
           '</div>';
-        html += '<div class="section-hdr">Capítulos</div><div class="bible-num-grid">' +
+        resHtml += '<div class="section-hdr">Capítulos</div><div class="bible-num-grid">' +
           (data.chapters || []).map((c) => '<button class="num-cell ' + (c === bibleState.chapter ? 'active' : '') + '" onclick="onBibleChapter(' + c + ')">' + c + '</button>').join('') +
           '</div>';
-        html += '<div class="section-hdr">Libros</div><div class="books-grid">' +
-          (data.books || []).map((b) => '<button class="book-cell ' + (b === bibleState.book ? 'active' : '') + '" onclick="onBibleBook(\\'' + esc(b) + '\\')">' + esc(b) + '</button>').join('') +
+        resHtml += '<div class="section-hdr">Libros</div><div class="books-grid">' +
+          (data.books || []).map((b) => '<button class="book-cell ' + (b === bibleState.book ? 'active' : '') + '" onclick="onBibleBook(\\'' + escJs(b) + '\\')">' + esc(b) + '</button>').join('') +
           '</div>';
       } else {
         if (verses.length === 0) {
-          html += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin versículos encontrados.</div>';
+          resHtml += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin versículos encontrados.</div>';
         } else {
           verses.forEach((v) => {
             const ref = v.book + ' ' + v.chapter + ':' + v.verse;
-            html += '<div class="verse-card ' + (liveRef === ref ? 'is-live' : '') + '" onclick="projectBible(\\'' + esc(v.book) + '\\',' + v.chapter + ',' + v.verse + ',' + v.verse + ',true)">' +
+            resHtml += '<div class="verse-card ' + (liveRef === ref ? 'is-live' : '') + '" onclick="projectBible(\\'' + escJs(v.book) + '\\',' + v.chapter + ',' + v.verse + ',' + v.verse + ',true)">' +
               '<div class="verse-head">' +
                 '<span class="verse-ref">' + esc(ref) + '</span>' +
                 '<div class="item-acts">' +
-                  '<button class="btn btn-xs" onclick="event.stopPropagation();projectBible(\\'' + esc(v.book) + '\\',' + v.chapter + ',' + v.verse + ',' + v.verse + ',true)">👁 Previa</button>' +
-                  '<button class="btn btn-xs btn-gold" onclick="event.stopPropagation();projectBible(\\'' + esc(v.book) + '\\',' + v.chapter + ',' + v.verse + ',' + v.verse + ',false)">▶ Proyectar</button>' +
+                  '<button class="btn btn-xs" onclick="event.stopPropagation();projectBible(\\'' + escJs(v.book) + '\\',' + v.chapter + ',' + v.verse + ',' + v.verse + ',true)">👁 Previa</button>' +
+                  '<button class="btn btn-xs btn-gold" onclick="event.stopPropagation();projectBible(\\'' + escJs(v.book) + '\\',' + v.chapter + ',' + v.verse + ',' + v.verse + ',false)">▶ Proyectar</button>' +
                 '</div>' +
               '</div>' +
               '<div class="verse-body">' + esc(v.text) + '</div>' +
@@ -1120,28 +1134,43 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
         }
       }
 
-      body.innerHTML = html;
-      if (bibleState.query) {
-        const inp = document.getElementById('bibSearchInput');
-        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      const existingResults = resultsOnly ? document.getElementById('bibResults') : null;
+      if (existingResults) {
+        existingResults.innerHTML = resHtml;
+        const clearBtn = document.getElementById('bibClearBtn');
+        if (clearBtn) clearBtn.classList.toggle('hidden', !bibleState.query);
+        return;
       }
+
+      body.innerHTML =
+        '<div class="sticky-toolbar">' +
+          '<div class="search-row">' +
+            '<input class="input" id="bibSearchInput" placeholder="Buscar cita (Juan 3:15-18) o texto..." value="' + esc(bibleState.query) + '" oninput="onBibleSearch(this.value)" />' +
+            '<button id="bibClearBtn" class="btn btn-sm ' + (bibleState.query ? '' : 'hidden') + '" onclick="clearBibleSearch()">✕</button>' +
+            '<div class="view-toggle">' +
+              '<button type="button" class="' + (bibleViewMode === 'read' ? 'active' : '') + '" onclick="bibleViewMode=\\'read\\';renderBibleTab(false)" title="Lectura de versículos">📄</button>' +
+              '<button type="button" class="' + (bibleViewMode === 'grid' ? 'active' : '') + '" onclick="bibleViewMode=\\'grid\\';renderBibleTab(false)" title="Cuadrícula rápida">⊞</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div id="bibResults">' + resHtml + '</div>';
     }
     function pickGridVerse(vNum) {
       bibleState.selectedVerse = vNum;
       projectBible(bibleState.book, bibleState.chapter, vNum, vNum, true);
-      renderBibleTab();
+      renderBibleTab(true);
     }
-    function onBibleSearch(val) { bibleState.query = val; debounceQuery('bible', () => renderBibleTab()); }
-    function clearBibleSearch() { bibleState.query = ''; renderBibleTab(); }
-    function onBibleVersion(v) { bibleState.versionId = v; bibleState.book = ''; bibleState.chapter = 1; bibleState.selectedVerse = null; renderBibleTab(); }
-    function onBibleBook(b) { bibleState.book = b; bibleState.chapter = 1; bibleState.selectedVerse = null; renderBibleTab(); }
-    function onBibleChapter(c) { bibleState.chapter = Number(c); bibleState.selectedVerse = null; renderBibleTab(); }
+    function onBibleSearch(val) { bibleState.query = val; debounceQuery('bible', () => renderBibleTab(true)); }
+    function clearBibleSearch() { bibleState.query = ''; renderBibleTab(false); }
+    function onBibleVersion(v) { bibleState.versionId = v; bibleState.book = ''; bibleState.chapter = 1; bibleState.selectedVerse = null; renderBibleTab(true); }
+    function onBibleBook(b) { bibleState.book = b; bibleState.chapter = 1; bibleState.selectedVerse = null; renderBibleTab(true); }
+    function onBibleChapter(c) { bibleState.chapter = Number(c); bibleState.selectedVerse = null; renderBibleTab(true); }
     function projectBible(book, chapter, vStart, vEnd, previewOnly) {
       sendAction({ type: 'project-bible', versionId: bibleState.versionId, book, chapter, verseStart: vStart, verseEnd: vEnd, previewOnly });
     }
 
-    // 3) HYMNAL / CANTOS TAB (Grid + List + Pagination)
-    async function renderHymnalTab() {
+    // 3) HYMNAL / CANTOS TAB (Grid + List + Pagination — preserves search input!)
+    async function renderHymnalTab(resultsOnly) {
       const body = document.getElementById('opTabBody');
       const params = new URLSearchParams({
         tab: hymnalState.sub,
@@ -1153,66 +1182,70 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
       if (!data) return;
 
       const col = hymnalState.sub === 'cantos' ? 'cantos-juveniles' : 'himnario';
-      let html = '<div class="sticky-toolbar">' +
-        '<div class="pill-row">' +
-          '<button class="pill ' + (hymnalState.sub === 'hymnal' ? 'active' : '') + '" onclick="hymnalState.sub=\\'hymnal\\';hymnalState.page=1;renderHymnalTab()">🎵 Himnario</button>' +
-          '<button class="pill ' + (hymnalState.sub === 'cantos' ? 'active' : '') + '" onclick="hymnalState.sub=\\'cantos\\';hymnalState.page=1;renderHymnalTab()">🎶 Cantos JA</button>' +
-        '</div>' +
-        '<div class="search-row">' +
-          '<input class="input" id="hymSearch" placeholder="Número (001, 412) o título..." value="' + esc(hymnalState.q) + '" oninput="hymnalState.q=this.value;hymnalState.page=1;debounceQuery(\\'hym\\',()=>renderHymnalTab())" />' +
-          viewToggleHtml() +
-        '</div>' +
-      '</div>';
-
+      let resHtml = '';
       const items = data.items || [];
       if (items.length === 0) {
-        html += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin himnos o cantos en esta colección.</div>';
+        resHtml += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin himnos o cantos en esta colección.</div>';
       } else if (viewMode === 'grid') {
-        html += '<div class="cards-grid">';
+        resHtml += '<div class="cards-grid">';
         items.forEach((it) => {
           const num = it.hymnNumber != null ? String(it.hymnNumber).padStart(3, '0') : '♪';
-          html += '<div class="grid-card">' +
-            '<div class="card-thumb hymn-bg" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + esc(it.id) + '\\',previewOnly:true})">' +
+          resHtml += '<div class="grid-card">' +
+            '<div class="card-thumb hymn-bg" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + escJs(it.id) + '\\',previewOnly:true})">' +
               '<span class="card-badge">' + (it.mediaType === 'audio' ? 'AUDIO' : 'VIDEO') + '</span>' +
               '<div class="card-big-num">' + esc(num) + '</div>' +
             '</div>' +
             '<div class="card-body">' +
               '<div class="card-title">' + esc(it.title) + '</div>' +
               '<div class="card-acts">' +
-                '<button class="btn btn-gold" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + esc(it.id) + '\\'})">▶ Proy.</button>' +
-                '<button class="btn" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + esc(it.id) + '\\',audioOnly:true})">♫ Audio</button>' +
+                '<button class="btn btn-gold" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + escJs(it.id) + '\\'})">▶ Proy.</button>' +
+                '<button class="btn" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + escJs(it.id) + '\\',audioOnly:true})">♫ Audio</button>' +
               '</div>' +
             '</div></div>';
         });
-        html += '</div>';
+        resHtml += '</div>';
       } else {
         items.forEach((it) => {
           const num = it.hymnNumber != null ? String(it.hymnNumber).padStart(3, '0') + ' · ' : '';
-          html += '<div class="list-item">' +
+          resHtml += '<div class="list-item">' +
             '<div class="item-main"><div class="item-title">' + esc(num + it.title) + '</div></div>' +
             '<div class="item-acts">' +
-              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + esc(it.id) + '\\',audioOnly:true})">♫</button>' +
-              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + esc(it.id) + '\\'})">▶</button>' +
+              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + escJs(it.id) + '\\',audioOnly:true})">♫</button>' +
+              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-hymnal\\',collectionId:\\'' + col + '\\',itemId:\\'' + escJs(it.id) + '\\'})">▶</button>' +
             '</div></div>';
         });
       }
 
       if ((data.totalPages || 1) > 1) {
-        html += '<div class="pager">' +
-          '<button class="btn btn-sm" ' + (data.page <= 1 ? 'disabled' : '') + ' onclick="hymnalState.page=' + (data.page - 1) + ';renderHymnalTab()">◀ Anterior</button>' +
+        resHtml += '<div class="pager">' +
+          '<button class="btn btn-sm" ' + (data.page <= 1 ? 'disabled' : '') + ' onclick="hymnalState.page=' + (data.page - 1) + ';renderHymnalTab(true)">◀ Anterior</button>' +
           '<span>Página ' + data.page + ' / ' + data.totalPages + ' (' + data.total + ')</span>' +
-          '<button class="btn btn-sm" ' + (data.page >= data.totalPages ? 'disabled' : '') + ' onclick="hymnalState.page=' + (data.page + 1) + ';renderHymnalTab()">Siguiente ▶</button>' +
+          '<button class="btn btn-sm" ' + (data.page >= data.totalPages ? 'disabled' : '') + ' onclick="hymnalState.page=' + (data.page + 1) + ';renderHymnalTab(true)">Siguiente ▶</button>' +
         '</div>';
       }
-      body.innerHTML = html;
-      if (hymnalState.q) {
-        const inp = document.getElementById('hymSearch');
-        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+
+      const existingResults = resultsOnly ? document.getElementById('hymResults') : null;
+      if (existingResults) {
+        existingResults.innerHTML = resHtml;
+        return;
       }
+
+      body.innerHTML =
+        '<div class="sticky-toolbar">' +
+          '<div class="pill-row">' +
+            '<button class="pill ' + (hymnalState.sub === 'hymnal' ? 'active' : '') + '" onclick="hymnalState.sub=\\'hymnal\\';hymnalState.page=1;renderHymnalTab(false)">🎵 Himnario</button>' +
+            '<button class="pill ' + (hymnalState.sub === 'cantos' ? 'active' : '') + '" onclick="hymnalState.sub=\\'cantos\\';hymnalState.page=1;renderHymnalTab(false)">🎶 Cantos JA</button>' +
+          '</div>' +
+          '<div class="search-row">' +
+            '<input class="input" id="hymSearch" placeholder="Número (001, 412) o título..." value="' + esc(hymnalState.q) + '" oninput="hymnalState.q=this.value;hymnalState.page=1;debounceQuery(\\'hym\\',()=>renderHymnalTab(true))" />' +
+            viewToggleHtml() +
+          '</div>' +
+        '</div>' +
+        '<div id="hymResults">' + resHtml + '</div>';
     }
 
     // 4) SECTIONED MEDIA TAB (Videos | Imágenes | Audio | Fondos | YouTube — NEVER mixes Honors!)
-    async function renderMediaTab() {
+    async function renderMediaTab(resultsOnly) {
       const body = document.getElementById('opTabBody');
       const params = new URLSearchParams({ tab: 'media', kind: mediaState.kind, q: mediaState.q });
       const data = await apiFetch('/api/library?' + params.toString());
@@ -1227,96 +1260,99 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
         { k: 'youtube', label: '▶ YouTube', n: c.youtube || 0 },
       ];
 
-      let html = '<div class="sticky-toolbar">' +
-        '<div class="pill-row">' +
-          pills.map((p) => '<button class="pill ' + (mediaState.kind === p.k ? 'active' : '') + '" onclick="mediaState.kind=\\'' + p.k + '\\';renderMediaTab()">' + p.label + ' <span class="pill-count">(' + p.n + ')</span></button>').join('') +
-        '</div>' +
-        '<div class="search-row">' +
-          '<input class="input" id="medSearch" placeholder="Buscar en ' + esc(pills.find((x)=>x.k===mediaState.kind)?.label || 'Medios') + '..." value="' + esc(mediaState.q) + '" oninput="mediaState.q=this.value;debounceQuery(\\'med\\',()=>renderMediaTab())" />' +
-          viewToggleHtml() +
-        '</div>' +
-      '</div>';
-
+      let resHtml = '';
       if (mediaState.kind === 'youtube') {
         const yt = data.youtube || [];
         if (yt.length === 0) {
-          html += '<div style="text-align:center;color:var(--muted);padding:24px;">No hay videos de YouTube guardados.</div>';
+          resHtml += '<div style="text-align:center;color:var(--muted);padding:24px;">No hay videos de YouTube guardados.</div>';
         } else if (viewMode === 'grid') {
-          html += '<div class="cards-grid">';
+          resHtml += '<div class="cards-grid">';
           yt.forEach((v) => {
-            html += '<div class="grid-card">' +
-              '<div class="card-thumb" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + esc(v.videoId) + '\\',previewOnly:true})">' +
+            resHtml += '<div class="grid-card">' +
+              '<div class="card-thumb" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + escJs(v.videoId) + '\\',previewOnly:true})">' +
                 '<img loading="lazy" src="' + esc(v.thumbnailUrl) + '" alt="" />' +
                 '<span class="card-badge">YT</span>' +
               '</div>' +
               '<div class="card-body">' +
                 '<div class="card-title">' + esc(v.title) + '</div>' +
                 '<div class="card-acts">' +
-                  '<button class="btn btn-gold" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + esc(v.videoId) + '\\'})">▶ Proy.</button>' +
-                  '<button class="btn" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + esc(v.videoId) + '\\',audioOnly:true})">♫ Audio</button>' +
+                  '<button class="btn btn-gold" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + escJs(v.videoId) + '\\'})">▶ Proy.</button>' +
+                  '<button class="btn" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + escJs(v.videoId) + '\\',audioOnly:true})">♫ Audio</button>' +
                 '</div>' +
               '</div></div>';
           });
-          html += '</div>';
+          resHtml += '</div>';
         } else {
           yt.forEach((v) => {
-            html += '<div class="list-item">' +
+            resHtml += '<div class="list-item">' +
               '<img class="list-thumb" loading="lazy" src="' + esc(v.thumbnailUrl) + '" alt="" />' +
               '<div class="item-main"><div class="item-title">' + esc(v.title) + '</div></div>' +
               '<div class="item-acts">' +
-                '<button class="btn btn-sm" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + esc(v.videoId) + '\\',audioOnly:true})">♫</button>' +
-                '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + esc(v.videoId) + '\\'})">▶</button>' +
+                '<button class="btn btn-sm" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + escJs(v.videoId) + '\\',audioOnly:true})">♫</button>' +
+                '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-youtube\\',videoId:\\'' + escJs(v.videoId) + '\\'})">▶</button>' +
               '</div></div>';
           });
         }
       } else {
         const assets = data.assets || [];
         if (assets.length === 0) {
-          html += '<div style="text-align:center;color:var(--muted);padding:24px;">No hay archivos en esta sección.</div>';
+          resHtml += '<div style="text-align:center;color:var(--muted);padding:24px;">No hay archivos en esta sección.</div>';
         } else if (viewMode === 'grid') {
-          html += '<div class="cards-grid">';
+          resHtml += '<div class="cards-grid">';
           assets.forEach((a) => {
             const bgCls = a.mediaType === 'audio' ? 'audio-bg' : 'video-bg';
             const ico = a.mediaType === 'video' ? '🎬' : a.mediaType === 'audio' ? '🎵' : '🖼';
             const thumb = a.hasThumb
               ? '<img loading="lazy" src="' + thumbUrl(a.id) + '" alt="" />'
               : '<div class="card-big-ico">' + ico + '</div>';
-            html += '<div class="grid-card">' +
-              '<div class="card-thumb ' + bgCls + '" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\',previewOnly:true})">' +
+            resHtml += '<div class="grid-card">' +
+              '<div class="card-thumb ' + bgCls + '" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\',previewOnly:true})">' +
                 thumb + '<span class="card-badge">' + esc(a.mediaType) + '</span>' +
               '</div>' +
               '<div class="card-body">' +
                 '<div class="card-title">' + esc(a.displayName) + '</div>' +
                 '<div class="card-acts">' +
-                  '<button class="btn" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\',previewOnly:true})">👁</button>' +
-                  '<button class="btn btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\'})">▶ Proy.</button>' +
+                  '<button class="btn" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\',previewOnly:true})">👁</button>' +
+                  '<button class="btn btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\'})">▶ Proy.</button>' +
                 '</div>' +
               '</div></div>';
           });
-          html += '</div>';
+          resHtml += '</div>';
         } else {
           assets.forEach((a) => {
             const ico = a.mediaType === 'video' ? '🎬' : a.mediaType === 'audio' ? '🎵' : '🖼';
-            html += '<div class="list-item">' +
+            resHtml += '<div class="list-item">' +
               (a.hasThumb ? '<img class="list-thumb" loading="lazy" src="' + thumbUrl(a.id) + '" alt="" />' : '') +
               '<div class="item-main"><div class="item-title">' + (a.hasThumb ? '' : ico + ' ') + esc(a.displayName) + '</div><div class="item-sub">' + esc(a.mediaType.toUpperCase()) + '</div></div>' +
               '<div class="item-acts">' +
-                '<button class="btn btn-sm" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\',previewOnly:true})">👁</button>' +
-                '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\'})">▶</button>' +
+                '<button class="btn btn-sm" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\',previewOnly:true})">👁</button>' +
+                '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\'})">▶</button>' +
               '</div></div>';
           });
         }
       }
 
-      body.innerHTML = html;
-      if (mediaState.q) {
-        const inp = document.getElementById('medSearch');
-        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      const existingResults = resultsOnly ? document.getElementById('medResults') : null;
+      if (existingResults) {
+        existingResults.innerHTML = resHtml;
+        return;
       }
+
+      body.innerHTML =
+        '<div class="sticky-toolbar">' +
+          '<div class="pill-row">' +
+            pills.map((p) => '<button class="pill ' + (mediaState.kind === p.k ? 'active' : '') + '" onclick="mediaState.kind=\\'' + p.k + '\\';renderMediaTab(false)">' + p.label + ' <span class="pill-count">(' + p.n + ')</span></button>').join('') +
+          '</div>' +
+          '<div class="search-row">' +
+            '<input class="input" id="medSearch" placeholder="Buscar en ' + esc(pills.find((x)=>x.k===mediaState.kind)?.label || 'Medios') + '..." value="' + esc(mediaState.q) + '" oninput="mediaState.q=this.value;debounceQuery(\\'med\\',()=>renderMediaTab(true))" />' +
+            viewToggleHtml() +
+          '</div>' +
+        '</div>' +
+        '<div id="medResults">' + resHtml + '</div>';
     }
 
-    // 5) DEDICATED HONORS, CLUBS & TEMPLATES TAB (Matching Desktop!)
-    async function renderHonorsTab() {
+    // 5) DEDICATED HONORS, CLUBS & TEMPLATES TAB (Matching Desktop — preserves search input!)
+    async function renderHonorsTab(resultsOnly) {
       const body = document.getElementById('opTabBody');
       const params = new URLSearchParams({ tab: 'honors', section: honorsState.section, q: honorsState.q });
       const data = await apiFetch('/api/library?' + params.toString());
@@ -1333,121 +1369,129 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
         { k: 'all', label: 'Todos', n: c.all || 0 },
       ];
 
-      let html = '<div class="sticky-toolbar">' +
-        '<div class="pill-row">' +
-          pills.map((p) => '<button class="pill ' + (honorsState.section === p.k ? 'active' : '') + '" onclick="honorsState.section=\\'' + p.k + '\\';renderHonorsTab()">' + p.label + ' <span class="pill-count">(' + p.n + ')</span></button>').join('') +
-        '</div>' +
-        '<div class="search-row">' +
-          '<input class="input" id="honSearch" placeholder="Buscar bandera, biblia, voto, ley, club..." value="' + esc(honorsState.q) + '" oninput="honorsState.q=this.value;debounceQuery(\\'hon\\',()=>renderHonorsTab())" />' +
-          viewToggleHtml() +
-        '</div>' +
-      '</div>';
-
+      let resHtml = '';
       const assets = data.assets || [];
       const tpls = data.templates || [];
 
       if (assets.length > 0) {
         if (viewMode === 'grid') {
-          html += '<div class="cards-grid">';
+          resHtml += '<div class="cards-grid">';
           assets.forEach((a) => {
             const ico = a.mediaType === 'video' ? '🎬' : a.mediaType === 'audio' ? '🎵' : '⚜';
             const thumb = a.hasThumb
               ? '<img loading="lazy" src="' + thumbUrl(a.id) + '" alt="" />'
               : '<div class="card-big-ico">' + ico + '</div>';
-            html += '<div class="grid-card">' +
-              '<div class="card-thumb video-bg" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\',previewOnly:true})">' +
+            resHtml += '<div class="grid-card">' +
+              '<div class="card-thumb video-bg" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\',previewOnly:true})">' +
                 thumb + '<span class="card-badge">' + esc(a.mediaType) + '</span>' +
               '</div>' +
               '<div class="card-body">' +
                 '<div class="card-title">' + esc(a.displayName) + '</div>' +
                 '<div class="card-acts">' +
-                  '<button class="btn" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\',previewOnly:true})">👁</button>' +
-                  '<button class="btn btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\'})">▶ Proy.</button>' +
+                  '<button class="btn" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\',previewOnly:true})">👁</button>' +
+                  '<button class="btn btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\'})">▶ Proy.</button>' +
                 '</div>' +
               '</div></div>';
           });
-          html += '</div>';
+          resHtml += '</div>';
         } else {
           assets.forEach((a) => {
-            html += '<div class="list-item">' +
+            resHtml += '<div class="list-item">' +
               (a.hasThumb ? '<img class="list-thumb" loading="lazy" src="' + thumbUrl(a.id) + '" alt="" />' : '') +
               '<div class="item-main"><div class="item-title">' + esc(a.displayName) + '</div><div class="item-sub">' + esc(a.category) + '</div></div>' +
               '<div class="item-acts">' +
-                '<button class="btn btn-sm" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\',previewOnly:true})">👁</button>' +
-                '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + esc(a.id) + '\\'})">▶</button>' +
+                '<button class="btn btn-sm" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\',previewOnly:true})">👁</button>' +
+                '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-asset\\',assetId:\\'' + escJs(a.id) + '\\'})">▶</button>' +
               '</div></div>';
           });
         }
       }
 
       if (tpls.length > 0) {
-        html += '<div class="section-hdr">🎨 Plantillas e Ideales de Texto</div>';
+        resHtml += '<div class="section-hdr">🎨 Plantillas e Ideales de Texto</div>';
         tpls.forEach((t) => {
-          html += '<div class="list-item">' +
+          resHtml += '<div class="list-item">' +
             '<div class="item-main"><div class="item-title">' + esc(t.title) + '</div><div class="item-sub">' + esc(t.body.slice(0, 90)) + '</div></div>' +
             '<div class="item-acts">' +
-              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-template\\',templateId:\\'' + esc(t.id) + '\\',previewOnly:true})">👁</button>' +
-              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-template\\',templateId:\\'' + esc(t.id) + '\\'})">▶</button>' +
+              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-template\\',templateId:\\'' + escJs(t.id) + '\\',previewOnly:true})">👁</button>' +
+              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-template\\',templateId:\\'' + escJs(t.id) + '\\'})">▶</button>' +
             '</div></div>';
         });
       }
 
       if (assets.length === 0 && tpls.length === 0) {
-        html += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin recursos cargados en esta sección.</div>';
+        resHtml += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin recursos cargados en esta sección.</div>';
       }
-      body.innerHTML = html;
-      if (honorsState.q) {
-        const inp = document.getElementById('honSearch');
-        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+
+      const existingResults = resultsOnly ? document.getElementById('honResults') : null;
+      if (existingResults) {
+        existingResults.innerHTML = resHtml;
+        return;
       }
+
+      body.innerHTML =
+        '<div class="sticky-toolbar">' +
+          '<div class="pill-row">' +
+            pills.map((p) => '<button class="pill ' + (honorsState.section === p.k ? 'active' : '') + '" onclick="honorsState.section=\\'' + p.k + '\\';renderHonorsTab(false)">' + p.label + ' <span class="pill-count">(' + p.n + ')</span></button>').join('') +
+          '</div>' +
+          '<div class="search-row">' +
+            '<input class="input" id="honSearch" placeholder="Buscar bandera, biblia, voto, ley, club..." value="' + esc(honorsState.q) + '" oninput="honorsState.q=this.value;debounceQuery(\\'hon\\',()=>renderHonorsTab(true))" />' +
+            viewToggleHtml() +
+          '</div>' +
+        '</div>' +
+        '<div id="honResults">' + resHtml + '</div>';
     }
 
-    // 6) PRESENTATIONS TAB
-    async function renderPresentationsTab(query) {
+    // 6) PRESENTATIONS TAB (preserves search input!)
+    async function renderPresentationsTab(query, resultsOnly) {
       const body = document.getElementById('opTabBody');
       const data = await apiFetch('/api/library?tab=presentations&q=' + encodeURIComponent(query));
       if (!data) return;
 
-      let html = '<div class="sticky-toolbar">' +
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-          '<button class="btn" style="min-height:54px;font-size:15px;" onclick="sendAction({type:\\'presentation-step\\',direction:\\'prev\\'})">◀ Diapo Anterior</button>' +
-          '<button class="btn btn-gold" style="min-height:54px;font-size:15px;" onclick="sendAction({type:\\'presentation-step\\',direction:\\'next\\'})">Siguiente Diapo ▶</button>' +
-        '</div>' +
-        '<div class="search-row"><input class="input" id="presSearch" placeholder="Buscar PowerPoint, PDF o diapositiva..." value="' + esc(query) + '" oninput="debounceQuery(\\'pres\\',()=>renderPresentationsTab(this.value))" /></div>' +
-      '</div>';
-
+      let resHtml = '';
       const pdfs = data.pdfs || [];
       if (pdfs.length > 0) {
-        html += '<div class="section-hdr">PowerPoint / PDF</div>';
+        resHtml += '<div class="section-hdr">PowerPoint / PDF</div>';
         pdfs.forEach((p) => {
-          html += '<div class="list-item">' +
+          resHtml += '<div class="list-item">' +
             '<div class="item-main"><div class="item-title">📄 ' + esc(p.displayName) + '</div></div>' +
             '<div class="item-acts">' +
-              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-pdf-page\\',assetId:\\'' + esc(p.id) + '\\',pageNumber:1})">▶ Pág 1</button>' +
+              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-pdf-page\\',assetId:\\'' + escJs(p.id) + '\\',pageNumber:1})">▶ Pág 1</button>' +
             '</div></div>';
         });
       }
 
       const slides = data.slides || [];
       if (slides.length > 0) {
-        html += '<div class="section-hdr">Diapositivas 16:9</div>';
+        resHtml += '<div class="section-hdr">Diapositivas 16:9</div>';
         slides.forEach((s) => {
-          html += '<div class="list-item">' +
+          resHtml += '<div class="list-item">' +
             '<div class="item-main"><div class="item-title">🖼 ' + esc(s.title) + '</div></div>' +
             '<div class="item-acts">' +
-              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-slide\\',slideId:\\'' + esc(s.id) + '\\',previewOnly:true})">👁</button>' +
-              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-slide\\',slideId:\\'' + esc(s.id) + '\\'})">▶</button>' +
+              '<button class="btn btn-sm" onclick="sendAction({type:\\'project-slide\\',slideId:\\'' + escJs(s.id) + '\\',previewOnly:true})">👁</button>' +
+              '<button class="btn btn-sm btn-gold" onclick="sendAction({type:\\'project-slide\\',slideId:\\'' + escJs(s.id) + '\\'})">▶</button>' +
             '</div></div>';
         });
       }
       if (pdfs.length === 0 && slides.length === 0) {
-        html += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin presentaciones disponibles.</div>';
+        resHtml += '<div style="text-align:center;color:var(--muted);padding:24px;">Sin presentaciones disponibles.</div>';
       }
-      body.innerHTML = html;
-      if (query) {
-        const inp = document.getElementById('presSearch');
-        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+
+      const existingResults = resultsOnly ? document.getElementById('presResults') : null;
+      if (existingResults) {
+        existingResults.innerHTML = resHtml;
+        return;
       }
+
+      body.innerHTML =
+        '<div class="sticky-toolbar">' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+            '<button class="btn" style="min-height:54px;font-size:15px;" onclick="sendAction({type:\\'presentation-step\\',direction:\\'prev\\'})">◀ Diapo Anterior</button>' +
+            '<button class="btn btn-gold" style="min-height:54px;font-size:15px;" onclick="sendAction({type:\\'presentation-step\\',direction:\\'next\\'})">Siguiente Diapo ▶</button>' +
+          '</div>' +
+          '<div class="search-row"><input class="input" id="presSearch" placeholder="Buscar PowerPoint, PDF o diapositiva..." value="' + esc(query) + '" oninput="debounceQuery(\\'pres\\',()=>renderPresentationsTab(this.value,true))" /></div>' +
+        '</div>' +
+        '<div id="presResults">' + resHtml + '</div>';
     }
 
     init();

@@ -18,8 +18,8 @@ interface Props {
 
 function extractYouTubeEmbedInfo(mediaUrl: string | null): { videoId: string; embedUrl: string } | null {
   if (!mediaUrl) return null;
-  if (mediaUrl.startsWith('youtube:')) {
-    const id = mediaUrl.slice('youtube:'.length).trim();
+  if (mediaUrl.startsWith('youtube:') || mediaUrl.startsWith('ja-youtube://')) {
+    const id = mediaUrl.replace(/^(?:youtube:|ja-youtube:\/\/)/, '').trim();
     if (/^[A-Za-z0-9_-]{11}$/.test(id)) {
       return {
         videoId: id,

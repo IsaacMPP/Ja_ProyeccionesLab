@@ -308,7 +308,7 @@ export const ConfiguracionView: React.FC<Props> = ({
                   void onUpdateSettings({ bgmDuckPolicy: p });
                 }}
               >
-                <option value="pause">Silenciar temporalmente video público y restaurar si sigue misma sesión</option>
+                <option value="pause">Pausar Solo audio automáticamente mientras suena video público</option>
                 <option value="duck">Atenuar Solo audio automáticamente (ducking)</option>
                 <option value="mix">Mezclar ambas pistas bajo control manual</option>
               </select>

@@ -75,6 +75,7 @@ async function convertViaPowerPointCom(
   const escOut = outputPdfPath.replace(/'/g, "''");
   const script = `
 $ErrorActionPreference = 'Stop'
+$hadPpt = @(Get-Process -Name POWERPNT -ErrorAction SilentlyContinue).Count -gt 0
 $ppt = $null
 $pres = $null
 try {
@@ -83,7 +84,11 @@ try {
   $pres.SaveAs('${escOut}', 32)
 } finally {
   if ($pres -ne $null) { try { $pres.Close() } catch {} }
-  if ($ppt -ne $null) { try { $ppt.Quit() } catch {} }
+  if ($ppt -ne $null -and -not $hadPpt) {
+    try {
+      if ($ppt.Presentations.Count -eq 0) { $ppt.Quit() }
+    } catch {}
+  }
 }
 `.trim();
 
@@ -197,8 +202,14 @@ function decodeXmlEntities(raw: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)));
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const cp = Number(dec);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    });
 }
 
 function extractParagraphsFromSlideXml(xml: string): string[] {
@@ -220,20 +231,42 @@ function extractBackgroundColorFromSlideXml(xml: string): string | null {
   return bgMatch ? `#${bgMatch[1]}` : null;
 }
 
+function parseRelationshipsXml(xml: string): Array<{ id: string; type: string; target: string }> {
+  const rels: Array<{ id: string; type: string; target: string }> = [];
+  const tagRegex = /<Relationship\b([^>]*)\/?>/g;
+  let m: RegExpExecArray | null;
+  while ((m = tagRegex.exec(xml)) !== null) {
+    const attrs = m[1];
+    const id = attrs.match(/\bId="([^"]+)"/)?.[1] ?? '';
+    const type = attrs.match(/\bType="([^"]+)"/)?.[1] ?? '';
+    const target = attrs.match(/\bTarget="([^"]+)"/)?.[1] ?? '';
+    if (id && target) {
+      rels.push({ id, type, target });
+    }
+  }
+  return rels;
+}
+
+function resolveZipTarget(baseDir: string, rawTarget: string): string {
+  const clean = rawTarget.replace(/\\/g, '/').trim();
+  if (clean.startsWith('/')) {
+    return path.posix.normalize(clean.replace(/^\/+/, ''));
+  }
+  return path.posix.normalize(path.posix.join(baseDir, clean)).replace(/^\/+/, '');
+}
+
 function resolveSlideOrder(entries: Map<string, Buffer>): string[] {
   // Try canonical order via ppt/presentation.xml + ppt/_rels/presentation.xml.rels
   const presXml = entries.get('ppt/presentation.xml')?.toString('utf-8');
   const presRels = entries.get('ppt/_rels/presentation.xml.rels')?.toString('utf-8');
   if (presXml && presRels) {
     const relMap = new Map<string, string>();
-    const relRegex = /<Relationship\b[^>]*\bId="([^"]+)"[^>]*\bTarget="([^"]+)"/g;
-    let m: RegExpExecArray | null;
-    while ((m = relRegex.exec(presRels)) !== null) {
-      const target = m[2].replace(/^\/+/, '');
-      relMap.set(m[1], target.startsWith('ppt/') ? target : `ppt/${target}`);
+    for (const rel of parseRelationshipsXml(presRels)) {
+      relMap.set(rel.id, resolveZipTarget('ppt', rel.target));
     }
     const ordered: string[] = [];
     const sldRegex = /<p:sldId\b[^>]*\br:id="([^"]+)"/g;
+    let m: RegExpExecArray | null;
     while ((m = sldRegex.exec(presXml)) !== null) {
       const resolved = relMap.get(m[1]);
       if (resolved && entries.has(resolved)) ordered.push(resolved);
@@ -258,10 +291,9 @@ function extractImageTargetsForSlide(slidePath: string, entries: Map<string, Buf
   if (!relsXml) return [];
 
   const images: string[] = [];
-  const relRegex = /<Relationship\b[^>]*\bType="[^"]*\/image"[^>]*\bTarget="([^"]+)"/g;
-  let m: RegExpExecArray | null;
-  while ((m = relRegex.exec(relsXml)) !== null) {
-    const resolved = path.posix.normalize(path.posix.join('ppt/slides', m[1])).replace(/^\/+/, '');
+  for (const rel of parseRelationshipsXml(relsXml)) {
+    if (!rel.type.endsWith('/image')) continue;
+    const resolved = resolveZipTarget('ppt/slides', rel.target);
     if (entries.has(resolved)) images.push(resolved);
   }
   return images;

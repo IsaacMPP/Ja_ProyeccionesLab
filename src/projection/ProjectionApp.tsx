@@ -20,6 +20,11 @@ export const ProjectionApp: React.FC = () => {
     window.jaProyecciones.getLiveState().then(setLiveState);
     window.jaProyecciones.getSettings().then((s) => setAudioOutputDeviceId(s.audioOutputDeviceId));
     const unsub = window.jaProyecciones.onLiveStateChanged(setLiveState);
+    const unsubData = window.jaProyecciones.onDataChanged((reason) => {
+      if (reason === 'settings') {
+        void window.jaProyecciones.getSettings().then((s) => setAudioOutputDeviceId(s.audioOutputDeviceId));
+      }
+    });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && outputId) {
@@ -52,6 +57,7 @@ export const ProjectionApp: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => {
       unsub();
+      unsubData();
       window.removeEventListener('keydown', onKey);
     };
   }, [outputId]);
@@ -62,11 +68,9 @@ export const ProjectionApp: React.FC = () => {
     null;
   const mySession =
     myOutput?.sessionId && liveState ? liveState.sessions[myOutput.sessionId] ?? null : null;
-  const logoUrl = myOutput?.showLogoOverlay
-    ? myOutput.logoAssetId
-      ? `ja-media://asset/${encodeURIComponent(myOutput.logoAssetId)}`
-      : jaLogoOficial
-    : null;
+  const logoUrl = myOutput?.logoAssetId
+    ? `ja-media://asset/${encodeURIComponent(myOutput.logoAssetId)}`
+    : jaLogoOficial;
   const idleBackgroundUrl = myOutput?.idleBackgroundAssetId
     ? `ja-media://asset/${encodeURIComponent(myOutput.idleBackgroundAssetId)}`
     : null;
@@ -94,6 +98,7 @@ export const ProjectionApp: React.FC = () => {
         textCleared={myOutput?.textCleared ?? false}
         showLogoOverlay={myOutput?.showLogoOverlay ?? false}
         logoUrl={logoUrl}
+        logoFallbackUrl={jaLogoOficial}
         logoMediaType={myOutput?.logoAssetId ? (myOutput.logoMediaType ?? 'image') : 'image'}
         idleBackgroundUrl={idleBackgroundUrl}
         idleBackgroundMediaType={myOutput?.idleBackgroundMediaType ?? 'image'}

@@ -792,10 +792,15 @@ export const PresentacionesView: React.FC<Props> = ({
                         const picked = await window.jaProyecciones.pickBackgroundImageFile();
                         if (!picked) return;
                         await onRefreshAssets();
-                        const next = { ...editingSlide, backgroundAssetId: picked.id, backgroundOverlayOpacity: 0.35 };
+                        const next = {
+                          ...editingSlide,
+                          backgroundAssetId: picked.id,
+                          backgroundMediaType: (picked.mediaType === 'video' ? 'video' : 'image') as 'image' | 'video',
+                          backgroundOverlayOpacity: 0.35,
+                        };
                         setEditingSlide(next);
                         onPrepareScene(buildSceneFromSlide(next));
-                        onNotify(`Imagen de fondo «${picked.displayName}» aplicada.`);
+                        onNotify(`${picked.mediaType === 'video' ? 'Video' : 'Imagen'} de fondo «${picked.displayName}» aplicado.`);
                       }}
                     >
                       🖼 Imagen de fondo
@@ -804,7 +809,11 @@ export const PresentacionesView: React.FC<Props> = ({
                       <button
                         className="btn btn-xs btn-danger"
                         onClick={() => {
-                          const next = { ...editingSlide, backgroundAssetId: undefined };
+                          const next = {
+                            ...editingSlide,
+                            backgroundAssetId: undefined,
+                            backgroundMediaType: undefined,
+                          };
                           setEditingSlide(next);
                           onPrepareScene(buildSceneFromSlide(next));
                         }}

@@ -54,6 +54,8 @@ export const HonoresView: React.FC<Props> = ({
   });
   // HON-03: Operational status per step (never implies public emission!)
   const [stepStatus, setStepStatus] = useState<Record<string, { status: 'pending' | 'done' | 'skipped'; reason?: string }>>({});
+  const [skipModalCue, setSkipModalCue] = useState<{ id: string; title: string } | null>(null);
+  const [skipReasonDraft, setSkipReasonDraft] = useState('Ajuste local');
 
   const availableAssetIds = useMemo(
     () => new Set(assets.filter((a) => a.status === 'available').map((a) => a.id)),
@@ -329,11 +331,8 @@ export const HonoresView: React.FC<Props> = ({
                             setStepStatus((prev) => ({ ...prev, [cue.id]: { status: 'pending' } }));
                             return;
                           }
-                          const reason = window.prompt('Motivo de omisión (opcional):', 'Ajuste local') ?? '';
-                          setStepStatus((prev) => ({
-                            ...prev,
-                            [cue.id]: { status: 'skipped', reason: reason.trim() || undefined },
-                          }));
+                          setSkipModalCue({ id: cue.id, title: cue.title });
+                          setSkipReasonDraft('Ajuste local');
                         }}
                         title="Omitir paso con motivo registrado"
                       >
@@ -347,6 +346,73 @@ export const HonoresView: React.FC<Props> = ({
           </tbody>
         </table>
       </div>
+
+      {skipModalCue && (
+        <div
+          onClick={() => setSkipModalCue(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(3, 10, 22, 0.72)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            className="panel col"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: 420, gap: 10, padding: 16 }}
+          >
+            <strong>Omitir paso: {skipModalCue.title}</strong>
+            <label className="muted" style={{ fontSize: 12 }}>
+              Motivo de omisión (opcional, solo registro operativo):
+            </label>
+            <input
+              className="input"
+              autoFocus
+              value={skipReasonDraft}
+              onChange={(e) => setSkipReasonDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setStepStatus((prev) => ({
+                    ...prev,
+                    [skipModalCue.id]: {
+                      status: 'skipped',
+                      reason: skipReasonDraft.trim() || undefined,
+                    },
+                  }));
+                  setSkipModalCue(null);
+                }
+                if (e.key === 'Escape') setSkipModalCue(null);
+              }}
+              placeholder="Ej. Ajuste local"
+            />
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+              <button className="btn btn-sm" onClick={() => setSkipModalCue(null)}>
+                Cancelar
+              </button>
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  setStepStatus((prev) => ({
+                    ...prev,
+                    [skipModalCue.id]: {
+                      status: 'skipped',
+                      reason: skipReasonDraft.trim() || undefined,
+                    },
+                  }));
+                  setSkipModalCue(null);
+                }}
+              >
+                Registrar omisión
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -122,6 +122,8 @@ export const IdealesView: React.FC<Props> = ({
   const [showPending, setShowPending] = useState(false);
   const [manageCardId, setManageCardId] = useState<string | null>(null);
   const [collapsedClubs, setCollapsedClubs] = useState<Record<string, boolean>>({});
+  const [renamingAsset, setRenamingAsset] = useState<Asset | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const hiddenIds = useMemo(() => new Set(settings.hiddenClubAssetIds ?? []), [settings.hiddenClubAssetIds]);
   const clubOrders = useMemo(() => settings.clubAssetOrder ?? {}, [settings.clubAssetOrder]);
@@ -244,13 +246,20 @@ export const IdealesView: React.FC<Props> = ({
     onNotify(`«${asset.displayName}» movido a ${MINISTRY_LABELS[newClub] ?? newClub}.`);
   };
 
-  const handleRenameAsset = async (asset: Asset) => {
-    const nextName = window.prompt('Nuevo nombre para esta tarjeta:', asset.displayName);
-    if (!nextName || !nextName.trim()) return;
-    await window.jaProyecciones.updateAsset(asset.id, { displayName: nextName.trim() });
+  const handleRenameAsset = (asset: Asset) => {
+    setRenamingAsset(asset);
+    setRenameDraft(asset.displayName);
+  };
+
+  const commitRenameAsset = async () => {
+    if (!renamingAsset) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) return;
+    await window.jaProyecciones.updateAsset(renamingAsset.id, { displayName: trimmed });
     await onRefreshAssets();
+    setRenamingAsset(null);
     setManageCardId(null);
-    onNotify(`Renombrado a «${nextName.trim()}».`);
+    onNotify(`Renombrado a «${trimmed}».`);
   };
 
   const handleRemoveAssetFromBoard = async (asset: Asset) => {
@@ -676,6 +685,54 @@ export const IdealesView: React.FC<Props> = ({
           );
         })}
       </div>
+
+      {renamingAsset && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setRenamingAsset(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(3, 10, 22, 0.72)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            className="panel col"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: 420, gap: 10, padding: 16 }}
+          >
+            <strong>Renombrar tarjeta</strong>
+            <input
+              className="input"
+              autoFocus
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void commitRenameAsset();
+                if (e.key === 'Escape') setRenamingAsset(null);
+              }}
+              placeholder="Nuevo nombre para esta tarjeta"
+            />
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+              <button className="btn btn-sm" onClick={() => setRenamingAsset(null)}>
+                Cancelar
+              </button>
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={!renameDraft.trim()}
+                onClick={() => void commitRenameAsset()}
+              >
+                Guardar nombre
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

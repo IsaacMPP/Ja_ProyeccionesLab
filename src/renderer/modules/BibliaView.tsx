@@ -305,18 +305,30 @@ export const BibliaView: React.FC<Props> = ({
     });
   }, [selectedVersionId, selectedBook]);
 
+  const pendingVerseIdxRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!selectedVersionId || !selectedBook || !selectedChapter) {
       setVerses([]);
       return;
     }
+    let cancelled = false;
     void window.jaProyecciones
       .getBibleChapter(selectedVersionId, selectedBook, selectedChapter)
       .then((vs) => {
+        if (cancelled) return;
         setVerses(vs);
-        setSelectedVerseIdx(0);
+        const targetIdx =
+          pendingVerseIdxRef.current !== null
+            ? Math.max(0, Math.min(vs.length - 1, pendingVerseIdxRef.current))
+            : 0;
+        pendingVerseIdxRef.current = null;
+        setSelectedVerseIdx(targetIdx);
         setRangeEndIdx(null);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedVersionId, selectedBook, selectedChapter]);
 
   const filteredBooks = useMemo(() => {
@@ -475,6 +487,7 @@ export const BibliaView: React.FC<Props> = ({
             const prevChap = chapters[prevChapIdx];
             const prevVs = await window.jaProyecciones.getBibleChapter(selectedVersionId, selectedBook, prevChap);
             const lastIdx = Math.max(0, prevVs.length - 1);
+            pendingVerseIdxRef.current = lastIdx;
             setSelectedChapter(prevChap);
             setVerses(prevVs);
             setSelectedVerseIdx(lastIdx);
@@ -596,8 +609,17 @@ export const BibliaView: React.FC<Props> = ({
     const picked = await window.jaProyecciones.pickBackgroundImageFile();
     if (!picked) return;
     await onRefreshAssets();
-    updateStyleDraft({ backgroundType: 'image', backgroundAssetId: picked.id }, true);
-    onNotify(`Imagen de fondo «${picked.displayName}» aplicada y guardada como fondo activo de Biblia.`);
+    updateStyleDraft(
+      {
+        backgroundType: 'image',
+        backgroundAssetId: picked.id,
+        backgroundMediaType: picked.mediaType === 'video' ? 'video' : 'image',
+      },
+      true
+    );
+    onNotify(
+      `${picked.mediaType === 'video' ? 'Video' : 'Imagen'} de fondo «${picked.displayName}» aplicado y guardado como fondo activo de Biblia.`
+    );
   };
 
   const handleApplyStyleToProgram = async () => {
@@ -1343,11 +1365,25 @@ export const BibliaView: React.FC<Props> = ({
                   <button
                     className="btn btn-xs"
                     onClick={() => {
-                      const v = verses[selectedVerseIdx];
-                      if (!v) return;
+                      const startV = verses[selectedVerseIdx];
+                      if (!startV) return;
+                      const endIdx =
+                        rangeEndIdx !== null && rangeEndIdx >= selectedVerseIdx
+                          ? Math.min(rangeEndIdx, verses.length - 1)
+                          : selectedVerseIdx;
+                      const chunk = verses.slice(selectedVerseIdx, endIdx + 1);
+                      const lastV = chunk[chunk.length - 1] ?? startV;
+                      const reference =
+                        chunk.length > 1
+                          ? `${startV.book} ${startV.chapter}:${startV.verse}-${lastV.verse}`
+                          : `${startV.book} ${startV.chapter}:${startV.verse}`;
+                      const text =
+                        chunk.length > 1
+                          ? chunk.map((v) => `${v.verse} ${v.text}`).join(' ')
+                          : startV.text;
                       onAddBibleToProgram({
-                        reference: `${v.book} ${v.chapter}:${v.verse}`,
-                        text: v.text,
+                        reference,
+                        text,
                         versionName: currentVersion?.abbreviation || 'Biblia',
                         style: activeStyle,
                       });

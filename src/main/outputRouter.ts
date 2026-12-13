@@ -298,7 +298,9 @@ export class OutputRouter {
           isFrozen: false,
           showLogoOverlay: false,
           logoAssetId: this.defaultLogoAssetId,
+          logoMediaType: this.defaultLogoMediaType,
           idleBackgroundAssetId: this.defaultIdleBackgroundAssetId,
+          idleBackgroundMediaType: this.defaultIdleBackgroundMediaType,
           textCleared: false,
           transitionMs: this.state.transitionMs,
           muted: role !== 'principal',
@@ -310,9 +312,25 @@ export class OutputRouter {
       }
     }
 
+    // Ensure out-local-rehearsal never duplicates the 'principal' role when a real physical principal is connected,
+    // and automatically falls back to 'principal' if all physical projectors disconnect.
+    const hasPhysicalPrincipal = updatedOutputs.some(
+      (o) => o.id !== LOCAL_REHEARSAL_OUTPUT_ID && o.role === 'principal' && o.connected
+    );
+    const normalizedOutputs = updatedOutputs.map((o) => {
+      if (o.id !== LOCAL_REHEARSAL_OUTPUT_ID) return o;
+      if (hasPhysicalPrincipal && o.role === 'principal') {
+        return { ...o, role: 'auxiliary' as OutputRole, muted: true };
+      }
+      if (!hasPhysicalPrincipal && o.role !== 'principal') {
+        return { ...o, role: 'principal' as OutputRole, muted: false };
+      }
+      return o;
+    });
+
     // Keep incomingIds used cleanly
     void incomingIds;
-    return this.commit({ outputs: updatedOutputs, displayWarning: warning });
+    return this.commit({ outputs: normalizedOutputs, displayWarning: warning });
   }
 
   setSelection(patch: {
@@ -862,7 +880,7 @@ export class OutputRouter {
     }
 
     const nextOutputs = data.ended
-      ? this.hymnEndBehavior === 'black'
+      ? this.hymnEndBehavior === 'black' && !this.state.playlistRuntime.playing
         ? this.state.outputs.map((o) =>
             sess.targetOutputIds.includes(o.id) ? { ...o, isBlack: true } : o
           )
@@ -1041,7 +1059,17 @@ export class OutputRouter {
         lastCommand: 'pause',
       };
     }
+    let nextOutputs = this.state.outputs;
+    if (this.soloMutedPrincipalSessionId) {
+      nextOutputs = nextOutputs.map((o) =>
+        o.role === 'principal' && o.sessionId === this.soloMutedPrincipalSessionId
+          ? { ...o, muted: false }
+          : o
+      );
+      this.soloMutedPrincipalSessionId = null;
+    }
     return this.commit({
+      outputs: nextOutputs,
       sessions: stoppedSessions,
       soloAudioChannel: {
         ...this.state.soloAudioChannel,

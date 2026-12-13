@@ -104,6 +104,7 @@ let isAppQuitting = false;
 let db: JaProyeccionesDatabase;
 let router: OutputRouter;
 let remoteServer: RemoteControlServer | null = null;
+const freezeSnapshots = new Map<string, Buffer>();
 
 async function captureOutputWindowFrame(outputId: string): Promise<string | null> {
   try {
@@ -112,11 +113,32 @@ async function captureOutputWindowFrame(outputId: string): Promise<string | null
       const captured = await win.webContents.capturePage();
       if (!captured.isEmpty()) {
         const jpegBuf = captured.toJPEG(90);
-        return `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
+        freezeSnapshots.set(outputId, jpegBuf);
+        return `ja-media://freeze/${encodeURIComponent(outputId)}?v=${Date.now()}`;
       }
     }
   } catch {
     // Graceful fallback if window is not visible or capture fails
+  }
+  return null;
+}
+
+async function captureOutputFrameAsDataUrl(outputId: string): Promise<string | null> {
+  const out = router?.getState().outputs.find((o) => o.id === outputId);
+  if (out?.isFrozen) {
+    const cached = freezeSnapshots.get(outputId);
+    if (cached) return `data:image/jpeg;base64,${cached.toString('base64')}`;
+  }
+  try {
+    const win = outputWindows.get(outputId);
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      const captured = await win.webContents.capturePage();
+      if (!captured.isEmpty()) {
+        return `data:image/jpeg;base64,${captured.toJPEG(88).toString('base64')}`;
+      }
+    }
+  } catch {
+    // Graceful fallback if window is hidden or capture fails
   }
   return null;
 }
@@ -371,6 +393,19 @@ function registerMediaProtocol(): void {
     try {
       const parsed = new URL(request.url);
 
+      if (parsed.hostname === 'freeze') {
+        const outId = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+        const buf = freezeSnapshots.get(outId);
+        if (!buf) return new Response('Captura congelada no encontrada', { status: 404 });
+        return new Response(new Uint8Array(buf), {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/jpeg',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+
       if (parsed.hostname === 'manual') {
         const pdfPath = getManualPdfPath();
         if (!pdfPath) return new Response('Manual PDF no encontrado', { status: 404 });
@@ -457,6 +492,11 @@ function broadcastDataChanged(reason: string): void {
   }
   if (settingsWindow && !settingsWindow.isDestroyed()) {
     settingsWindow.webContents.send('app:dataChanged', reason);
+  }
+  for (const win of outputWindows.values()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send('app:dataChanged', reason);
+    }
   }
 }
 
@@ -562,7 +602,9 @@ function createMainWindow(): void {
   }
 
   mainWindow.on('closed', () => {
-    isAppQuitting = true;
+    if (process.platform !== 'darwin') {
+      isAppQuitting = true;
+    }
     if (settingsWindow && !settingsWindow.isDestroyed()) {
       settingsWindow.close();
     }
@@ -1042,7 +1084,6 @@ function registerIpcHandlers(): void {
       sendProgress({ active: true, title: 'Guardando inventario ceremonial', detail: `${outcome.matchedCatalogCount}/22 detectados...`, current: 85, total: 100, percent: 85 });
       await yieldTick();
       db.bulkSaveAssets(outcome.updatedAssets);
-      await db.endBatchAsync();
       return {
         rootPath: outcome.rootPath,
         matchedCatalogCount: outcome.matchedCatalogCount,
@@ -1084,7 +1125,6 @@ function registerIpcHandlers(): void {
       sendProgress({ active: true, title: 'Guardando índice Multimedia', detail: `${updated.length} recursos...`, current: 85, total: 100, percent: 85 });
       await yieldTick();
       db.bulkSaveAssets(updated);
-      await db.endBatchAsync();
       return updated;
     } finally {
       await db.endBatchAsync();
@@ -1094,16 +1134,15 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('assets:removeMultimediaFolder', async (_evt, folderPath: string) => {
     db.beginBatch();
-    const settings = db.getSettings();
-    const nextRoots = settings.multimediaRoots.filter((r) => r !== folderPath);
-    db.updateSettings({ multimediaRoots: nextRoots });
-    // Unlink references from that folder without deleting disk files (T14)
-    const remaining = db
-      .listAssets()
-      .filter((a) => a.rootPath?.toLowerCase() !== path.resolve(folderPath).toLowerCase());
-    db.bulkSaveAssets(remaining);
-    await db.endBatchAsync();
-    return remaining;
+    try {
+      const settings = db.getSettings();
+      const nextRoots = settings.multimediaRoots.filter((r) => r !== folderPath);
+      db.updateSettings({ multimediaRoots: nextRoots });
+      // Permanently delete DB references from that unlinked folder without deleting disk files (T14)
+      return db.deleteAssetsByRoot(folderPath);
+    } finally {
+      await db.endBatchAsync();
+    }
   });
 
   ipcMain.handle('assets:rescanMultimedia', async () => {
@@ -1118,7 +1157,6 @@ function registerIpcHandlers(): void {
         db.listAssets()
       );
       db.bulkSaveAssets(updated);
-      await db.endBatchAsync();
       return updated;
     } finally {
       await db.endBatchAsync();
@@ -1413,7 +1451,6 @@ function registerIpcHandlers(): void {
       await yieldTick();
       db.saveHymnalItems(collectionId, combined);
       db.saveScanDiagnostics(diagnostics);
-      await db.endBatchAsync();
       return { collectionId, roots, items: combined, diagnostics };
     } finally {
       await db.endBatchAsync();
@@ -1445,32 +1482,36 @@ function registerIpcHandlers(): void {
     if (!target) throw new Error('Carpeta no seleccionada.');
 
     db.beginBatch();
-    const settings = db.getSettings();
-    if (collectionId === 'himnario') {
-      db.updateSettings({ hymnalRoots: Array.from(new Set([...settings.hymnalRoots, target])) });
-    } else {
-      db.updateSettings({ cantosRoots: Array.from(new Set([...settings.cantosRoots, target])) });
+    try {
+      const settings = db.getSettings();
+      if (collectionId === 'himnario') {
+        db.updateSettings({ hymnalRoots: Array.from(new Set([...settings.hymnalRoots, target])) });
+      } else {
+        db.updateSettings({ cantosRoots: Array.from(new Set([...settings.cantosRoots, target])) });
+      }
+      return await rescanCollectionAsync(collectionId);
+    } finally {
+      await db.endBatchAsync();
     }
-    const result = await rescanCollectionAsync(collectionId, folderPath);
-    await db.endBatchAsync();
-    return result;
   });
 
   ipcMain.handle('hymnal:removeFolder', async (_evt, collectionId: HymnalCollectionId, folderPath: string) => {
     db.beginBatch();
-    const settings = db.getSettings();
-    if (collectionId === 'himnario') {
-      db.updateSettings({
-        hymnalRoots: settings.hymnalRoots.filter((r) => r !== folderPath),
-      });
-    } else {
-      db.updateSettings({
-        cantosRoots: settings.cantosRoots.filter((r) => r !== folderPath),
-      });
+    try {
+      const settings = db.getSettings();
+      if (collectionId === 'himnario') {
+        db.updateSettings({
+          hymnalRoots: settings.hymnalRoots.filter((r) => r !== folderPath),
+        });
+      } else {
+        db.updateSettings({
+          cantosRoots: settings.cantosRoots.filter((r) => r !== folderPath),
+        });
+      }
+      return await rescanCollectionAsync(collectionId, folderPath);
+    } finally {
+      await db.endBatchAsync();
     }
-    const result = await rescanCollectionAsync(collectionId, folderPath);
-    await db.endBatchAsync();
-    return result;
   });
 
   ipcMain.handle('hymnal:rescan', (_evt, collectionId: HymnalCollectionId) =>
@@ -1746,6 +1787,19 @@ function registerIpcHandlers(): void {
     try {
       const parsed = new URL(mediaUrl);
       if (parsed.protocol !== 'ja-media:') return null;
+      if (parsed.hostname === 'freeze') {
+        const outId = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+        const buf = freezeSnapshots.get(outId);
+        if (!buf) return new Response('Captura congelada no encontrada', { status: 404 });
+        return new Response(new Uint8Array(buf), {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/jpeg',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+
       if (parsed.hostname === 'manual') {
         const pdfPath = getManualPdfPath();
         if (!pdfPath || !fs.existsSync(pdfPath)) return null;
@@ -1819,20 +1873,23 @@ function registerIpcHandlers(): void {
       });
 
       db.beginBatch();
-      if (result.pdfAsset) {
-        db.saveAsset(result.pdfAsset);
-      }
-      if (result.embeddedAssets && result.embeddedAssets.length > 0) {
-        for (const imgAsset of result.embeddedAssets) {
-          db.saveAsset(imgAsset);
+      try {
+        if (result.pdfAsset) {
+          db.saveAsset(result.pdfAsset);
         }
-      }
-      if (result.slides && result.slides.length > 0) {
-        for (const sl of result.slides) {
-          db.saveSlide(sl);
+        if (result.embeddedAssets && result.embeddedAssets.length > 0) {
+          for (const imgAsset of result.embeddedAssets) {
+            db.saveAsset(imgAsset);
+          }
         }
+        if (result.slides && result.slides.length > 0) {
+          for (const sl of result.slides) {
+            db.saveSlide(sl);
+          }
+        }
+      } finally {
+        await db.endBatchAsync();
       }
-      await db.endBatchAsync();
 
       return {
         mode: result.mode,
@@ -1921,7 +1978,6 @@ function registerIpcHandlers(): void {
         percent: 95,
       });
       await yieldTick();
-      await db.endBatchAsync();
       broadcastDataChanged('bible');
       return lastImported;
     } finally {
@@ -2209,7 +2265,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   // 1. Show Adobe / FreeShow-style JA Splash Window immediately (<100ms, crucial on USB!)
   const splash = createSplashWindow({
-    version: app.getVersion() || '1.29.1',
+    version: app.getVersion() || '1.30.0',
     isPortable: portableLayout.isPortable,
     iconPath: getEffectiveAppIconPath(),
   });
@@ -2262,9 +2318,10 @@ app.whenReady().then(async () => {
   remoteServer = new RemoteControlServer({
     db,
     router,
-    appVersion: app.getVersion() || '1.29.1',
+    appVersion: app.getVersion() || '1.30.0',
     getIconPngPath: () => getEffectiveAppIconPath() ?? null,
     captureOutputFrame: captureOutputWindowFrame,
+    captureLiveFrameDataUrl: captureOutputFrameAsDataUrl,
     onStatusChanged: (st) => broadcastRemoteStatus(st),
   });
   if (settings.remoteControlEnabled) {
@@ -2356,6 +2413,7 @@ app.on('before-quit', () => {
 });
 
 app.on('activate', () => {
+  isAppQuitting = false;
   if (BrowserWindow.getAllWindows().length === 0) {
     createMainWindow();
     if (mainWindow && !mainWindow.isDestroyed()) {

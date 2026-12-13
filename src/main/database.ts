@@ -263,6 +263,7 @@ export class JaProyeccionesDatabase {
   private managedMediaRoot: string;
   private wasmBinaryPath?: string;
   private batchDepth = 0;
+  private persistQueue: Promise<void> = Promise.resolve();
   public recoveredFromUncleanExit = false;
 
   constructor(opts: DatabaseInitOptions) {
@@ -288,16 +289,24 @@ export class JaProyeccionesDatabase {
       try {
         const buffer = fs.readFileSync(this.dbFilePath);
         this.db = new SQL.Database(new Uint8Array(buffer));
+        this.runMigrations();
+        this.seedDefaultsIfEmpty();
       } catch {
-        fs.copyFileSync(this.dbFilePath, `${this.dbFilePath}.corrupt.${Date.now()}`);
+        try {
+          fs.copyFileSync(this.dbFilePath, `${this.dbFilePath}.corrupt.${Date.now()}`);
+        } catch {
+          // ignore backup failure if disk is read-only
+        }
         this.db = new SQL.Database();
+        this.runMigrations();
+        this.seedDefaultsIfEmpty();
       }
     } else {
       this.db = new SQL.Database();
+      this.runMigrations();
+      this.seedDefaultsIfEmpty();
     }
 
-    this.runMigrations();
-    this.seedDefaultsIfEmpty();
     this.checkAndMarkSessionOpen();
     this.persistAtomic();
   }
@@ -446,19 +455,47 @@ export class JaProyeccionesDatabase {
     }
   }
 
+  private makeUniqueTempPath(): string {
+    return `${this.dbFilePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  }
+
   persistAtomic(): void {
     if (this.batchDepth > 0) return;
     const data = this.db.export();
-    const tmp = `${this.dbFilePath}.tmp`;
-    fs.writeFileSync(tmp, Buffer.from(data));
-    fs.renameSync(tmp, this.dbFilePath);
+    const tmp = this.makeUniqueTempPath();
+    try {
+      fs.writeFileSync(tmp, Buffer.from(data));
+      fs.renameSync(tmp, this.dbFilePath);
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      } catch {
+        // ignore cleanup error
+      }
+      throw err;
+    }
   }
 
   async persistAtomicAsync(): Promise<void> {
+    if (this.batchDepth > 0) return;
     const data = this.db.export();
-    const tmp = `${this.dbFilePath}.tmp`;
-    await fs.promises.writeFile(tmp, Buffer.from(data));
-    await fs.promises.rename(tmp, this.dbFilePath);
+    const run = async () => {
+      const tmp = this.makeUniqueTempPath();
+      try {
+        await fs.promises.writeFile(tmp, Buffer.from(data));
+        await fs.promises.rename(tmp, this.dbFilePath);
+      } catch (err) {
+        try {
+          if (fs.existsSync(tmp)) await fs.promises.unlink(tmp);
+        } catch {
+          // ignore cleanup error
+        }
+        throw err;
+      }
+    };
+    const next = this.persistQueue.then(run, run);
+    this.persistQueue = next.catch(() => {});
+    return next;
   }
 
   // ---- SETTINGS ----
@@ -537,6 +574,35 @@ export class JaProyeccionesDatabase {
   deleteAsset(id: string): void {
     this.db.run(`DELETE FROM assets WHERE id = ?`, [id]);
     this.persistAtomic();
+  }
+
+  deleteAssetsByRoot(folderPath: string): Asset[] {
+    const normTarget = path.resolve(folderPath).toLowerCase();
+    const all = this.listAssets();
+    const toRemove: string[] = [];
+    const remaining: Asset[] = [];
+    for (const a of all) {
+      const normRoot = a.rootPath ? path.resolve(a.rootPath).toLowerCase() : null;
+      if (normRoot && normRoot === normTarget) {
+        toRemove.push(a.id);
+      } else {
+        remaining.push(a);
+      }
+    }
+    if (toRemove.length > 0) {
+      this.db.run('BEGIN TRANSACTION');
+      try {
+        const stmt = this.db.prepare(`DELETE FROM assets WHERE id = ?`);
+        for (const id of toRemove) stmt.run([id]);
+        stmt.free();
+        this.db.run('COMMIT');
+        this.persistAtomic();
+      } catch (err) {
+        this.db.run('ROLLBACK');
+        throw err;
+      }
+    }
+    return remaining;
   }
 
   // ---- HYMNAL & CANTOS COLLECTIONS + DIAGNOSTICS ----
@@ -1027,6 +1093,10 @@ export class JaProyeccionesDatabase {
       bibleStyles: this.listBibleStyles(),
       customTemplates: this.listCustomTemplates(),
       songs: this.listSongs(),
+      hymnalCollections: {
+        himnario: this.listHymnalItems('himnario'),
+        'cantos-juveniles': this.listHymnalItems('cantos-juveniles'),
+      },
     };
   }
 
@@ -1042,7 +1112,14 @@ export class JaProyeccionesDatabase {
     this.db.run('BEGIN TRANSACTION');
     try {
       if (p.settings && typeof p.settings === 'object') {
-        const merged = { ...this.getSettings(), ...(p.settings as Partial<Settings>) };
+        const currentSettings = this.getSettings();
+        const incoming = p.settings as Partial<Settings>;
+        // Preserve this machine's local managedMediaRoot so restoring from another PC never breaks media paths
+        const merged: Settings = {
+          ...currentSettings,
+          ...incoming,
+          managedMediaRoot: currentSettings.managedMediaRoot,
+        };
         this.db.run(`INSERT OR REPLACE INTO settings (id, data) VALUES (1, ?)`, [
           JSON.stringify(merged),
         ]);
@@ -1078,6 +1155,17 @@ export class JaProyeccionesDatabase {
       if (Array.isArray(p.bibleStyles)) replaceTable('bible_styles', p.bibleStyles);
       if (Array.isArray(p.customTemplates)) replaceTable('custom_templates', p.customTemplates);
       if (Array.isArray(p.songs)) replaceTable('songs', p.songs);
+      if (p.hymnalCollections && typeof p.hymnalCollections === 'object') {
+        const hc = p.hymnalCollections as Record<string, unknown>;
+        for (const colId of ['himnario', 'cantos-juveniles'] as const) {
+          if (Array.isArray(hc[colId])) {
+            this.db.run(
+              `INSERT OR REPLACE INTO hymnal_collections (collection_id, data) VALUES (?, ?)`,
+              [colId, JSON.stringify(hc[colId])]
+            );
+          }
+        }
+      }
 
       this.db.run('COMMIT');
       this.persistAtomic();

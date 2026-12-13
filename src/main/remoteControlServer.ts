@@ -35,6 +35,8 @@ export interface RemoteServerDeps {
   appVersion: string;
   getIconPngPath: () => string | null;
   captureOutputFrame: (outputId: string) => Promise<string | null>;
+  /** Optional base64 data-URL capture for mobile browser /api/live-frame when freeze uses ja-media:// */
+  captureLiveFrameDataUrl?: (outputId: string) => Promise<string | null>;
   onStatusChanged?: (status: RemoteControlStatus) => void;
 }
 
@@ -89,14 +91,22 @@ export function discoverLanIpv4Addresses(): string[] {
       lower.includes('zerotier') ||
       lower.includes('loopback') ||
       lower.includes('hamachi') ||
-      lower.includes('radmin');
+      lower.includes('radmin') ||
+      lower.startsWith('utun') ||
+      lower.startsWith('tun') ||
+      lower.startsWith('tap') ||
+      lower.startsWith('wg') ||
+      lower.startsWith('ppp') ||
+      lower.startsWith('bridge') ||
+      lower.startsWith('awdl') ||
+      lower.startsWith('llw');
 
     const isWifiOrEth =
       lower.includes('wi-fi') ||
       lower.includes('wifi') ||
       lower.includes('wlan') ||
       lower.includes('wireless') ||
-      lower.includes('en0') ||
+      /^en\d+$/.test(lower) ||
       lower.includes('ethernet') ||
       lower.includes('eth');
 
@@ -642,14 +652,7 @@ export class RemoteControlServer {
       return { ok: true, mode: sess.mode };
     }
 
-    const directPin =
-      urlObj.searchParams.get('pin') ||
-      (typeof req.headers['x-remote-pin'] === 'string' ? req.headers['x-remote-pin'] : '') ||
-      '';
-    if (directPin && directPin === this.pin) {
-      return { ok: true, mode: fallbackMode };
-    }
-
+    // Security: PIN authentication MUST go through rate-limited POST /api/auth to obtain a session token
     return { ok: false, error: 'PIN requerido o sesión expirada.' };
   }
 
@@ -696,7 +699,12 @@ export class RemoteControlServer {
           'Content-Type': mime,
           'Cache-Control': 'public, max-age=3600',
         });
-        fs.createReadStream(iconPath).pipe(res);
+        const stream = fs.createReadStream(iconPath);
+        stream.on('error', () => {
+          if (!res.headersSent) res.writeHead(404);
+          res.end();
+        });
+        stream.pipe(res);
         return;
       }
       res.writeHead(404);
@@ -711,6 +719,7 @@ export class RemoteControlServer {
         productName: 'JA Proyecciones Lab',
         version: this.deps.appVersion,
         pinRequired: this.pinEnabled,
+        pinLength: Math.max(4, Math.min(6, this.pin.length || 4)),
       });
       return;
     }
@@ -804,9 +813,12 @@ export class RemoteControlServer {
         this.sendJson(res, 404, { ok: false, error: 'Sin salida activa.' });
         return;
       }
-      const dataUrl = out.isFrozen && out.frozenSnapshotUrl
-        ? out.frozenSnapshotUrl
-        : await this.deps.captureOutputFrame(out.id);
+      const dataUrl =
+        out.isFrozen && out.frozenSnapshotUrl?.startsWith('data:')
+          ? out.frozenSnapshotUrl
+          : this.deps.captureLiveFrameDataUrl
+            ? await this.deps.captureLiveFrameDataUrl(out.id)
+            : await this.deps.captureOutputFrame(out.id);
       if (!dataUrl) {
         this.sendJson(res, 200, { ok: true, image: null });
         return;
@@ -823,10 +835,14 @@ export class RemoteControlServer {
         res.end();
         return;
       }
+      const settings = this.deps.db.getSettings();
       const candidates = [
         asset.managedPath,
         asset.externalPath,
         asset.rootPath && asset.relativePath ? path.join(asset.rootPath, asset.relativePath) : null,
+        settings.libraryRoot && asset.relativePath
+          ? path.join(settings.libraryRoot, asset.relativePath)
+          : null,
       ].filter((p): p is string => Boolean(p));
       const filePath = candidates.find((p) => {
         try {
@@ -844,7 +860,12 @@ export class RemoteControlServer {
         'Content-Type': asset.mimeType || 'image/png',
         'Cache-Control': 'private, max-age=3600',
       });
-      fs.createReadStream(filePath).pipe(res);
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', () => {
+        if (!res.headersSent) res.writeHead(404);
+        res.end();
+      });
+      stream.pipe(res);
       return;
     }
 
@@ -1657,7 +1678,7 @@ export class RemoteControlServer {
         this.deps.router.controlSoloAudio({
           action: 'load',
           assetId: `yt:${video.videoId}`,
-          mediaUrl: `ja-youtube://${video.videoId}`,
+          mediaUrl: `youtube:${video.videoId}`,
           title: `${video.title} (YouTube · Solo audio)`,
         });
         return { status: 200, payload: { ok: true, state: this.buildRemoteSnapshot() } };

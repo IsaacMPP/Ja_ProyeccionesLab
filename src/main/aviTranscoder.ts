@@ -88,10 +88,61 @@ function runFfmpeg(
 const inFlightVideos = new Map<string, Promise<string>>();
 const inFlightThumbs = new Map<string, Promise<string | null>>();
 
-// Bounded thumbnail queue so scrolling a large folder of AVI files never spawns 50 FFmpeg processes
+// Bounded thumbnail & transcode queues so large AVI folders never saturate CPU/RAM
 let activeThumbWorkers = 0;
 const MAX_THUMB_WORKERS = 3;
 const thumbQueue: Array<() => void> = [];
+
+let activeTranscodeWorkers = 0;
+const MAX_TRANSCODE_WORKERS = 2;
+const transcodeQueue: Array<() => void> = [];
+const MAX_COMPAT_CACHE_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB cap for church USB safety
+
+function runWithTranscodeSlot<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeTranscodeWorkers++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeTranscodeWorkers--;
+          const next = transcodeQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeTranscodeWorkers < MAX_TRANSCODE_WORKERS) start();
+    else transcodeQueue.push(start);
+  });
+}
+
+function pruneVideoCompatCache(cacheDir: string, protectFile?: string): void {
+  try {
+    if (!fs.existsSync(cacheDir)) return;
+    const entries = fs
+      .readdirSync(cacheDir)
+      .filter((name) => name.endsWith('.mp4') && !name.endsWith('.tmp.mp4'))
+      .map((name) => {
+        const full = path.join(cacheDir, name);
+        const st = fs.statSync(full);
+        return { full, size: st.size, atimeMs: st.atimeMs || st.mtimeMs };
+      })
+      .sort((a, b) => a.atimeMs - b.atimeMs); // oldest accessed first
+
+    let total = entries.reduce((sum, e) => sum + e.size, 0);
+    for (const item of entries) {
+      if (total <= MAX_COMPAT_CACHE_BYTES) break;
+      if (protectFile && path.resolve(item.full) === path.resolve(protectFile)) continue;
+      try {
+        fs.unlinkSync(item.full);
+        total -= item.size;
+      } catch {
+        // file may be open by active playback; skip safely
+      }
+    }
+  } catch {
+    // non-fatal cache housekeeping
+  }
+}
 
 function runWithThumbSlot<T>(task: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -235,12 +286,13 @@ export async function ensureCompatibleMp4Path(opts: {
   if (existing) return existing;
 
   const baseName = path.basename(sourceFilePath);
-  const job = (async () => {
+  const job = runWithTranscodeSlot(async () => {
     fs.mkdirSync(cacheDir, { recursive: true });
     const tmpPath = path.join(cacheDir, `${key}.tmp.mp4`);
     onStatus?.(true, `Preparando video nativo «${baseName}» (se guarda en caché)...`);
     try {
       // Fast, universally Chromium-compatible H.264 (yuv420p) + AAC stereo + faststart
+      // Forces even dimensions (trunc(iw/2)*2:trunc(ih/2)*2) so odd-sized AVI/MKV clips never fail yuv420p!
       // Handles AVI without audio via optional audio mapping (-map 0:a:0?)
       const res = await runFfmpeg(
         ffmpeg,
@@ -255,6 +307,8 @@ export async function ensureCompatibleMp4Path(opts: {
           '0:v:0',
           '-map',
           '0:a:0?',
+          '-vf',
+          'scale=trunc(iw/2)*2:trunc(ih/2)*2',
           '-c:v',
           'libx264',
           '-preset',
@@ -299,12 +353,13 @@ export async function ensureCompatibleMp4Path(opts: {
         }
       }
       fs.renameSync(tmpPath, outPath);
+      pruneVideoCompatCache(cacheDir, outPath);
       return outPath;
     } finally {
       onStatus?.(false, '');
       inFlightVideos.delete(key);
     }
-  })();
+  });
 
   inFlightVideos.set(key, job);
   return job;

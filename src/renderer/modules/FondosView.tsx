@@ -269,98 +269,8 @@ export const FondosView: React.FC<Props> = ({
               const isDefaultLogo = settings.defaultLogoAssetId === asset.id;
               const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
               const scene = buildSceneFromAsset(asset, 'contain');
-              const buildContextMenuItems = (asset: Asset): ContextMenuItem[] => {
-    const scene = buildSceneFromAsset(asset, 'contain');
-    const isDefaultLogo = settings.defaultLogoAssetId === asset.id;
-    const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
-    const items: ContextMenuItem[] = [
-      {
-        id: 'preview',
-        icon: '👁',
-        label: 'Preparar en Vista Previa',
-        onClick: () => onPrepareScene(scene),
-      },
-      {
-        id: 'publish',
-        icon: '▶',
-        label: 'Proyectar ahora',
-        onClick: () => onPublishScene(scene),
-      },
-      {
-        id: 'idle-bg',
-        icon: isIdleBg ? '✓' : '🖼',
-        label: isIdleBg
-          ? 'Quitar como Fondo de reposo'
-          : asset.mediaType === 'video'
-          ? 'Usar video como Fondo de reposo (bucle)'
-          : 'Usar como Fondo de reposo (fin de video)',
-        active: isIdleBg,
-        dividerBefore: true,
-        onClick: () => {
-          void (async () => {
-            if (isIdleBg) {
-              await onUpdateSettings({ defaultIdleBackgroundAssetId: null });
-              onNotify('Fondo de reposo desactivado.');
-            } else {
-              await onUpdateSettings({
-                defaultIdleBackgroundAssetId: asset.id,
-                hymnEndBehavior: 'idle-background',
-              });
-              onNotify(
-                `«${asset.displayName}» asignado como fondo de reposo${
-                  asset.mediaType === 'video' ? ' animado en bucle' : ''
-                }.`
-              );
-            }
-          })();
-        },
-      },
-      {
-        id: 'logo',
-        icon: isDefaultLogo ? '✓' : '✦',
-        label: isDefaultLogo
-          ? 'Quitar como Logo de salida'
-          : asset.mediaType === 'video'
-          ? 'Usar como Logo animado de salida'
-          : 'Usar como Logo de salida',
-        active: isDefaultLogo,
-        onClick: () => {
-          void (async () => {
-            if (isDefaultLogo) {
-              await onUpdateSettings({ defaultLogoAssetId: null });
-              onNotify('Logo personalizado restaurado.');
-            } else {
-              await onUpdateSettings({ defaultLogoAssetId: asset.id });
-              onNotify(
-                `«${asset.displayName}» definido como Logo${
-                  asset.mediaType === 'video' ? ' animado' : ''
-                } oficial.`
-              );
-            }
-          })();
-        },
-      },
-      {
-        id: 'reveal',
-        icon: '📂',
-        label: 'Mostrar archivo en carpeta',
-        dividerBefore: true,
-        onClick: () => void window.jaProyecciones.revealAssetInFolder(asset.id),
-      },
-    ];
-    if (asset.source !== 'catalog-22') {
-      items.push({
-        id: 'remove',
-        icon: '🗑',
-        label: 'Quitar de Fondos y logos',
-        danger: true,
-        onClick: () => void handleRemoveBackground(asset),
-      });
-    }
-    return items;
-  };
 
-  return (
+              return (
                 <div
                   key={asset.id}
                   className={`media-card ${isDefaultLogo || isIdleBg ? 'selected' : ''}`}
@@ -445,13 +355,19 @@ export const FondosView: React.FC<Props> = ({
                           <button
                             className={`btn btn-xs ${isDefaultLogo ? 'btn-active-toggle' : ''}`}
                             onClick={async () => {
-                              await onUpdateSettings({ defaultLogoAssetId: asset.id });
-                              onNotify(
-                                `«${asset.displayName}» definido como Logo${
-                                  asset.mediaType === 'video' ? ' animado' : ''
-                                } por defecto.`
-                              );
+                              if (isDefaultLogo) {
+                                await onUpdateSettings({ defaultLogoAssetId: null });
+                                onNotify('Logo personalizado restaurado al oficial.');
+                              } else {
+                                await onUpdateSettings({ defaultLogoAssetId: asset.id });
+                                onNotify(
+                                  `«${asset.displayName}» definido como Logo${
+                                    asset.mediaType === 'video' ? ' animado' : ''
+                                  } por defecto.`
+                                );
+                              }
                             }}
+                            title={isDefaultLogo ? 'Clic para restaurar logo oficial' : 'Usar como logo de salida'}
                           >
                             {isDefaultLogo ? '✓ Logo' : 'Usar Logo'}
                           </button>

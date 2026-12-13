@@ -348,13 +348,17 @@ export const App: React.FC = () => {
 
   const handlePublishScene = useCallback(
     (scene: ScenePayload, selection?: { blockId?: string; cueId?: string }) => {
-      void window.jaProyecciones.publishToOutputs({
-        scene,
-        blockId: selection?.blockId ?? null,
-        cueId: selection?.cueId ?? null,
-      });
+      void window.jaProyecciones
+        .publishToOutputs({
+          scene,
+          blockId: selection?.blockId ?? null,
+          cueId: selection?.cueId ?? null,
+        })
+        .then((next) => {
+          if (next?.lastError) notify(next.lastError);
+        });
     },
-    []
+    [notify]
   );
 
   const handleStepProgramCue = useCallback(
@@ -411,7 +415,13 @@ export const App: React.FC = () => {
       if (e.key === 'F9') {
         e.preventDefault();
         if (liveState?.previewScene) {
-          void window.jaProyecciones.publishToOutputs({ scene: liveState.previewScene });
+          void window.jaProyecciones
+            .publishToOutputs({ scene: liveState.previewScene })
+            .then((next) => {
+              if (next?.lastError) notify(next.lastError);
+            });
+        } else {
+          notify('Primero prepara una escena en Vista Previa antes de proyectar (F9).');
         }
       } else if (e.key === 'F10') {
         e.preventDefault();
@@ -1343,6 +1353,7 @@ export const App: React.FC = () => {
                 void appendCueToActiveProgram({
                   title,
                   type: 'pdf-page',
+                  pdfAssetId: assetId,
                   assetId,
                   pdfPage: pageNumber,
                   advancePolicy: 'manual',

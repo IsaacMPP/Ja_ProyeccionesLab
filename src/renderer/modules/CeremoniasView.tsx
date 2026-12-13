@@ -109,9 +109,44 @@ export const CeremoniasView: React.FC<Props> = ({
   const [manualBlockMins, setManualBlockMins] = useState('5');
   const [manualBlockNotes, setManualBlockNotes] = useState('');
 
-  // CER-03 / PRG-02: Informative manual stopwatch (NEVER auto-advances!)
-  const [stopwatchSec, setStopwatchSec] = useState(0);
-  const [stopwatchRunning, setStopwatchRunning] = useState(false);
+  // CER-03 / PRG-02: Informative manual stopwatch persisted across tab switches (NEVER auto-advances!)
+  const [stopwatchSec, setStopwatchSec] = useState<number>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('ja_ceremony_stopwatch');
+      if (!raw) return 0;
+      const parsed = JSON.parse(raw) as { accumulatedSec: number; startedAt: number | null };
+      if (parsed.startedAt) {
+        return Math.max(0, parsed.accumulatedSec + Math.floor((Date.now() - parsed.startedAt) / 1000));
+      }
+      return Math.max(0, parsed.accumulatedSec || 0);
+    } catch {
+      return 0;
+    }
+  });
+  const [stopwatchRunning, setStopwatchRunning] = useState<boolean>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('ja_ceremony_stopwatch');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as { startedAt: number | null };
+      return Boolean(parsed.startedAt);
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        'ja_ceremony_stopwatch',
+        JSON.stringify({
+          accumulatedSec: stopwatchSec,
+          startedAt: stopwatchRunning ? Date.now() : null,
+        })
+      );
+    } catch {
+      // ignore sessionStorage restrictions
+    }
+  }, [stopwatchSec, stopwatchRunning]);
 
   useEffect(() => {
     if (!stopwatchRunning) return;

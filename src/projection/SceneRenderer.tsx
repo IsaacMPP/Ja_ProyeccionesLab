@@ -455,6 +455,7 @@ interface SceneRendererProps {
   textCleared?: boolean;
   showLogoOverlay?: boolean;
   logoUrl?: string | null;
+  logoFallbackUrl?: string | null;
   logoMediaType?: 'image' | 'video' | null;
   idleBackgroundUrl?: string | null;
   idleBackgroundMediaType?: 'image' | 'video' | null;
@@ -518,6 +519,53 @@ function getSceneTransitionKey(scene: ScenePayload | null, idleBackgroundUrl?: s
   return `${scene.type}:${scene.id}`;
 }
 
+const BackgroundMediaLayer: React.FC<{
+  assetId: string;
+  mediaType?: 'image' | 'video';
+  objectFit?: 'contain' | 'cover';
+  opacity?: number;
+}> = ({ assetId, mediaType, objectFit = 'cover', opacity = 1 }) => {
+  const [useVideo, setUseVideo] = useState(mediaType === 'video');
+
+  useEffect(() => {
+    setUseVideo(mediaType === 'video');
+  }, [assetId, mediaType]);
+
+  const src = `ja-media://asset/${encodeURIComponent(assetId)}`;
+  const commonStyle: React.CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    objectFit,
+    opacity,
+    display: 'block',
+  };
+
+  if (useVideo) {
+    return (
+      <video
+        key={`bg-vid-${assetId}`}
+        src={src}
+        autoPlay
+        loop
+        muted
+        playsInline
+        style={commonStyle}
+      />
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt=""
+      style={commonStyle}
+      onError={() => setUseVideo(true)}
+    />
+  );
+};
+
 const SceneLayer: React.FC<SceneRendererProps> = ({
   scene,
   textCleared = false,
@@ -556,6 +604,17 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     el.volume = previewLocalMuted ? 0 : 0.7;
   }, [isPrivatePreview, previewLocalMuted, videoRef, scene?.mediaUrl]);
 
+  // Apply output audio device (setSinkId) ONLY when device or media source changes (never on timecode ticks!)
+  useEffect(() => {
+    if (isPrivatePreview || !isPublicOutput) return;
+    const mediaEl = videoRef.current || audioRef.current;
+    if (!mediaEl) return;
+    const sinkEl = mediaEl as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
+    if (typeof sinkEl.setSinkId !== 'function') return;
+    const sink = audioOutputDeviceId && audioOutputDeviceId !== 'default' ? audioOutputDeviceId : '';
+    sinkEl.setSinkId(sink).catch(() => {});
+  }, [isPrivatePreview, isPublicOutput, audioOutputDeviceId, scene?.mediaUrl, videoRef]);
+
   // Synchronized Output Session playback (Principal audible, Auxiliary muted by default, late-join sync T05!)
   useEffect(() => {
     if (isPrivatePreview) return;
@@ -571,15 +630,6 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     } else {
       mediaEl.muted = outputMuted;
       mediaEl.volume = Math.max(0, Math.min(1, outputVolume * masterVolume));
-
-      const sinkEl = mediaEl as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
-      if (
-        audioOutputDeviceId &&
-        audioOutputDeviceId !== 'default' &&
-        typeof sinkEl.setSinkId === 'function'
-      ) {
-        sinkEl.setSinkId(audioOutputDeviceId).catch(() => {});
-      }
     }
 
     // Late-joining auxiliary output syncs immediately to the active session's currentTime (T05)!
@@ -616,7 +666,12 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     } else {
       // Soft clock drift sync for supervisor mirror & secondary screens
       const drift = Math.abs(mediaEl.currentTime - session.currentTime);
-      if ((!isPublicOutput || outputMuted) && drift > 0.65 && Number.isFinite(session.currentTime)) {
+      if (
+        (!isPublicOutput || outputMuted) &&
+        (isPublicOutput || programOutputVisible) &&
+        drift > 0.65 &&
+        Number.isFinite(session.currentTime)
+      ) {
         mediaEl.currentTime = session.currentTime;
       }
       if (session.playing && mediaEl.paused) mediaEl.play().catch(() => {});
@@ -625,11 +680,11 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
   }, [
     isPrivatePreview,
     isPublicOutput,
+    programOutputVisible,
     outputMuted,
     outputVolume,
     outputLoop,
     masterVolume,
-    audioOutputDeviceId,
     session?.id,
     session?.playing,
     session?.commandSeq,
@@ -648,7 +703,7 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
       });
       return;
     }
-    if (isPublicOutput && session && onSessionProgress) {
+    if ((isPublicOutput || !programOutputVisible) && session && onSessionProgress) {
       onSessionProgress({
         sessionId: session.id,
         currentTime: el.currentTime || 0,
@@ -987,17 +1042,11 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
           }}
         >
           {st.backgroundType === 'image' && st.backgroundAssetId && (
-            <img
-              src={`ja-media://asset/${encodeURIComponent(st.backgroundAssetId)}`}
-              alt=""
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                objectFit: st.backgroundImageFit || 'cover',
-                opacity: st.backgroundOpacity ?? 1,
-              }}
+            <BackgroundMediaLayer
+              assetId={st.backgroundAssetId}
+              mediaType={st.backgroundMediaType}
+              objectFit={st.backgroundImageFit || 'cover'}
+              opacity={st.backgroundOpacity ?? 1}
             />
           )}
 
@@ -1112,17 +1161,11 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
           }}
         >
           {st?.backgroundType === 'image' && st.backgroundAssetId && (
-            <img
-              src={`ja-media://asset/${encodeURIComponent(st.backgroundAssetId)}`}
-              alt=""
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                objectFit: st.backgroundImageFit || 'cover',
-                opacity: st.backgroundOpacity ?? 1,
-              }}
+            <BackgroundMediaLayer
+              assetId={st.backgroundAssetId}
+              mediaType={st.backgroundMediaType}
+              objectFit={st.backgroundImageFit || 'cover'}
+              opacity={st.backgroundOpacity ?? 1}
             />
           )}
 
@@ -1299,10 +1342,11 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
       return (
         <div style={{ width: '100%', height: '100%', backgroundColor: sl.backgroundColor || '#071B35', position: 'relative', overflow: 'hidden' }}>
           {sl.backgroundAssetId && (
-            <img
-              src={`ja-media://asset/${encodeURIComponent(sl.backgroundAssetId)}`}
-              alt=""
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+            <BackgroundMediaLayer
+              assetId={sl.backgroundAssetId}
+              mediaType={sl.backgroundMediaType}
+              objectFit="cover"
+              opacity={1}
             />
           )}
           {sl.backgroundAssetId && (sl.backgroundOverlayOpacity ?? 0.4) > 0 && (
@@ -1384,6 +1428,7 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     frozenIsBlack = false,
     showLogoOverlay = false,
     logoUrl = null,
+    logoFallbackUrl = null,
     logoMediaType = 'image',
     idleBackgroundUrl = null,
     idleBackgroundMediaType = 'image',
@@ -1625,9 +1670,9 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
             </div>
           )}
 
-          {/* Active / incoming scene layer */}
+          {/* Active / incoming scene layer — stable key per sceneKey so switching Cortar/Fundido NEVER reloads active video/YouTube */}
           <div
-            key={canCrossfade ? `in-${sceneKey}` : 'active-layer'}
+            key={`in-${sceneKey}`}
             data-testid="scene-active-layer"
             style={{
               position: 'absolute',
@@ -1668,6 +1713,11 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
             <img
               src={logoUrl}
               alt=""
+              onError={(e) => {
+                if (logoFallbackUrl && e.currentTarget.src !== logoFallbackUrl) {
+                  e.currentTarget.src = logoFallbackUrl;
+                }
+              }}
               style={{
                 position: 'absolute',
                 top: '4.5%',

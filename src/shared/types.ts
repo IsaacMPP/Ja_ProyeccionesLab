@@ -348,6 +348,7 @@ export interface Slide {
   aspectRatio: '16:9';
   backgroundColor: string;
   backgroundAssetId?: string;
+  backgroundMediaType?: 'image' | 'video';
   backgroundOverlayOpacity?: number;
   elements: SlideElement[];
   isTemplate?: boolean;
@@ -409,6 +410,7 @@ export interface BibleStyleConfig {
   backgroundColor: string;
   backgroundGradient: string;
   backgroundAssetId?: string;
+  backgroundMediaType?: 'image' | 'video';
   backgroundOpacity: number;
   showReference: boolean;
   showVersion: boolean;

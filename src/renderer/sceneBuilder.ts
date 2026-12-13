@@ -375,10 +375,10 @@ export function buildSceneFromCue(
     };
   }
 
-  if (cue.type === 'pdf-page' && cue.pdfAssetId) {
+  if (cue.type === 'pdf-page' && (cue.pdfAssetId || cue.assetId)) {
     return {
       ...buildSceneFromPdfPage({
-        assetId: cue.pdfAssetId,
+        assetId: (cue.pdfAssetId || cue.assetId)!,
         title: cue.title,
         pageNumber: cue.pdfPage ?? 1,
       }),
