@@ -87,6 +87,10 @@ export const SettingsWindowApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    document.title = 'Configuración — JA Proyecciones Lab';
+  }, []);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
 
@@ -141,7 +145,6 @@ export const SettingsWindowApp: React.FC = () => {
             setSettings(await window.jaProyecciones.updateSettings(patch));
           }}
           onRefreshAll={loadAll}
-          onCloseWindow={() => void window.jaProyecciones.closeSettingsWindow()}
           onNotify={notify}
         />
       </div>

@@ -58,7 +58,6 @@ interface Props {
   } | null;
   onUpdateSettings: (patch: Partial<Settings>) => Promise<void>;
   onRefreshAll: () => Promise<void>;
-  onCloseWindow?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -70,7 +69,6 @@ export const ConfiguracionView: React.FC<Props> = ({
   appInfo,
   onUpdateSettings,
   onRefreshAll,
-  onCloseWindow,
   onNotify,
 }) => {
   const [tab, setTab] = useState<ConfigTab>('pantallas');
@@ -107,7 +105,7 @@ export const ConfiguracionView: React.FC<Props> = ({
     const physicalOutputs = liveState.outputs.filter((o) => !o.isLocalProgram);
     const lines = [
       `=== DIAGNÓSTICO LOCAL — JA PROYECCIONES LAB ===`,
-      `Versión: ${appInfo?.version ?? '1.0.0-lab.1'} | AppID: ${appInfo?.appId ?? 'mx.japroyecciones.lab'}`,
+      `Versión: ${appInfo?.version ?? '1.26.1'} | AppID: ${appInfo?.appId ?? 'mx.japroyecciones.lab'}`,
       `Plataforma: ${appInfo?.platform ?? 'win32'} | Datos: ${sanitize(appInfo?.userDataPath ?? '')}`,
       `Bloqueo de salidas: ${liveState.outputsLocked ? 'ACTIVO' : 'Desactivado'} | Modo ensayo: ${liveState.rehearsalMode ? 'ON' : 'OFF'}`,
       ``,
@@ -146,37 +144,26 @@ export const ConfiguracionView: React.FC<Props> = ({
                 : 'Entorno aislado JA Proyecciones Lab'}
             </p>
           </div>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <div className="search-input-wrap" style={{ width: 'min(100%, 270px)' }}>
-              <span className="search-input-icon">🔍</span>
-              <input
-                className="input search-input-field"
-                placeholder="Buscar ajuste (icono, audio, USB...)"
-                value={settingsSearch}
-                onChange={(e) => {
-                  const q = e.target.value;
-                  setSettingsSearch(q);
-                  if (q.trim()) {
-                    const match = TABS.find((t) =>
-                      `${t.label} ${t.keywords}`.toLowerCase().includes(q.trim().toLowerCase())
-                    );
-                    if (match) setTab(match.id);
-                  }
-                }}
-              />
-              {settingsSearch && (
-                <button className="search-clear-btn" onClick={() => setSettingsSearch('')}>
-                  ✕
-                </button>
-              )}
-            </div>
-            {onCloseWindow && (
-              <button
-                className="btn btn-sm"
-                onClick={onCloseWindow}
-                title="Cerrar ventana de Configuración (Esc)"
-              >
-                ✕ Cerrar
+          <div className="search-input-wrap" style={{ width: 'min(100%, 290px)' }}>
+            <span className="search-input-icon">🔍</span>
+            <input
+              className="input search-input-field"
+              placeholder="Buscar ajuste (icono, audio, USB...)"
+              value={settingsSearch}
+              onChange={(e) => {
+                const q = e.target.value;
+                setSettingsSearch(q);
+                if (q.trim()) {
+                  const match = TABS.find((t) =>
+                    `${t.label} ${t.keywords}`.toLowerCase().includes(q.trim().toLowerCase())
+                  );
+                  if (match) setTab(match.id);
+                }
+              }}
+            />
+            {settingsSearch && (
+              <button className="search-clear-btn" onClick={() => setSettingsSearch('')}>
+                ✕
               </button>
             )}
           </div>
