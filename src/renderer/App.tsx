@@ -838,14 +838,6 @@ export const App: React.FC = () => {
     }
   };
 
-  if (!liveState) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        Cargando JA Proyecciones Lab...
-      </div>
-    );
-  }
-
   const openModule = useCallback((mod: ModuleId) => {
     setActivePinnedMinistryId(null);
     setActiveModule(mod);
@@ -898,6 +890,14 @@ export const App: React.FC = () => {
     },
     [settings.customMinistries, activePinnedMinistryId, notify]
   );
+
+  if (!liveState) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
+        Cargando JA Proyecciones Lab...
+      </div>
+    );
+  }
 
   const physicalOutputs = liveState.outputs.filter(
     (o) => !o.isLocalProgram && o.role !== 'operator' && o.connected
