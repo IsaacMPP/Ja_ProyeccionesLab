@@ -11,6 +11,7 @@ import {
   normalizeRelativePath,
   shouldIgnoreScannedFile,
 } from '../shared/utils';
+import { ContentDedupeIndex } from './assetDedupe';
 
 const CATALOGABLE_AV_EXTS = new Set([
   '.mp4',
@@ -302,18 +303,21 @@ export function scanMultipleHymnalRoots(
   excludeRoots?: string[]
 ): { items: HymnalMediaItem[]; diagnostics: FolderScanDiagnostic[] } {
   const dedup = new Map<string, HymnalMediaItem>();
+  const contentDedupe = new ContentDedupeIndex();
   const diagnostics: FolderScanDiagnostic[] = [];
 
   for (const r of roots) {
     const res = scanHymnalRootWithDiagnostics(collectionId, r, excludeRoots);
     diagnostics.push(res.diagnostic);
     for (const item of res.items) {
-      // Deduplicate strictly by real full path so overlapping roots never duplicate items,
-      // while duplicate hymn numbers in different formats/paths remain visible!
-      const realFullKey = path.resolve(item.rootPath, item.relativePath).toLowerCase();
-      if (!dedup.has(realFullKey)) {
-        dedup.set(realFullKey, item);
-      }
+      // Deduplicate by exact path AND byte-identical content (size -> partial hash -> full SHA-256),
+      // while preserving distinct files with similar names (e.g. "Luz canto" vs "Luz canto 1")!
+      const fullPath = path.resolve(item.rootPath, item.relativePath);
+      const realFullKey = fullPath.toLowerCase();
+      if (dedup.has(realFullKey)) continue;
+      const contentCheck = contentDedupe.checkAndRegister(fullPath, item.fileSize);
+      if (contentCheck.isDuplicate) continue;
+      dedup.set(realFullKey, item);
     }
   }
 
@@ -334,6 +338,7 @@ export async function scanMultipleHymnalRootsAsync(
   excludeRoots?: string[]
 ): Promise<{ items: HymnalMediaItem[]; diagnostics: FolderScanDiagnostic[] }> {
   const dedup = new Map<string, HymnalMediaItem>();
+  const contentDedupe = new ContentDedupeIndex();
   const diagnostics: FolderScanDiagnostic[] = [];
   const normalizedExcluded = resolveNormalizedRoots(excludeRoots);
   let totalScanned = 0;
@@ -454,23 +459,26 @@ export async function scanMultipleHymnalRootsAsync(
             const realFullKey = path.resolve(resolvedPath, relPath).toLowerCase();
 
             if (!dedup.has(realFullKey)) {
-              dedup.set(realFullKey, {
-                id: buildStableHymnalItemId(collectionId, realFullKey),
-                collectionId,
-                rootPath: resolvedPath,
-                relativePath: relPath,
-                fileName: entry.name,
-                extension: ext,
-                number: parsed.number,
-                numberLabel: parsed.numberLabel,
-                title: parsed.title,
-                mediaType: detected.mediaType,
-                mimeType: detected.mimeType,
-                fileSize,
-                mtimeMs,
-                playbackCompatible: detected.playbackCompatible,
-                compatibilityNote: detected.compatibilityNote,
-              });
+              const contentCheck = contentDedupe.checkAndRegister(full, fileSize);
+              if (!contentCheck.isDuplicate) {
+                dedup.set(realFullKey, {
+                  id: buildStableHymnalItemId(collectionId, realFullKey),
+                  collectionId,
+                  rootPath: resolvedPath,
+                  relativePath: relPath,
+                  fileName: entry.name,
+                  extension: ext,
+                  number: parsed.number,
+                  numberLabel: parsed.numberLabel,
+                  title: parsed.title,
+                  mediaType: detected.mediaType,
+                  mimeType: detected.mimeType,
+                  fileSize,
+                  mtimeMs,
+                  playbackCompatible: detected.playbackCompatible,
+                  compatibilityNote: detected.compatibilityNote,
+                });
+              }
             }
           } else {
             incompatibleCount++;

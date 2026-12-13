@@ -28,41 +28,228 @@ import {
 
 const CURRENT_SCHEMA_VERSION = 2;
 
-// Common Spanish Bible book abbreviations (Section 5: Gn 1:1, Ex, Sal, Mt, Jn, Ap, etc.)
+// Comprehensive Spanish + FreeShow + English Bible book aliases & abbreviations
 const BOOK_ABBREVS: Record<string, string> = {
   gn: 'genesis',
   gen: 'genesis',
+  ge: 'genesis',
   ex: 'exodo',
+  exo: 'exodo',
   lv: 'levitico',
+  lev: 'levitico',
   nm: 'numeros',
+  num: 'numeros',
   dt: 'deuteronomio',
+  deu: 'deuteronomio',
+  deut: 'deuteronomio',
   jos: 'josue',
   jue: 'jueces',
+  juec: 'jueces',
+  jc: 'jueces',
   rt: 'rut',
+  ruth: 'rut',
+  '1 s': '1 samuel',
+  '1 sa': '1 samuel',
+  '1 sam': '1 samuel',
+  '2 s': '2 samuel',
+  '2 sa': '2 samuel',
+  '2 sam': '2 samuel',
+  '1 r': '1 reyes',
+  '1 re': '1 reyes',
+  '1 rey': '1 reyes',
+  '2 r': '2 reyes',
+  '2 re': '2 reyes',
+  '2 rey': '2 reyes',
+  '1 cr': '1 cronicas',
+  '1 cro': '1 cronicas',
+  '1 cron': '1 cronicas',
+  '2 cr': '2 cronicas',
+  '2 cro': '2 cronicas',
+  '2 cron': '2 cronicas',
+  esd: 'esdras',
+  ezr: 'esdras',
+  neh: 'nehemias',
+  ne: 'nehemias',
+  est: 'ester',
+  es: 'ester',
+  jb: 'job',
+  sal: 'salmos',
+  salmo: 'salmos',
+  ps: 'salmos',
+  psalm: 'salmos',
+  psalms: 'salmos',
+  pr: 'proverbios',
+  pro: 'proverbios',
+  prov: 'proverbios',
+  ec: 'eclesiastes',
+  ecl: 'eclesiastes',
+  ecles: 'eclesiastes',
+  cnt: 'cantares',
+  cant: 'cantares',
+  cantar: 'cantares',
+  'cantar de los cantares': 'cantares',
   is: 'isaias',
   isa: 'isaias',
+  jr: 'jeremias',
   jer: 'jeremias',
+  lm: 'lamentaciones',
+  lam: 'lamentaciones',
   ez: 'ezequiel',
+  eze: 'ezequiel',
+  ezeq: 'ezequiel',
   dn: 'daniel',
-  sal: 'salmos',
-  pr: 'proverbios',
-  prov: 'proverbios',
+  dan: 'daniel',
+  os: 'oseas',
+  ose: 'oseas',
+  jl: 'joel',
+  jol: 'joel',
+  am: 'amos',
+  abd: 'abdias',
+  ob: 'abdias',
+  jon: 'jonas',
+  mi: 'miqueas',
+  miq: 'miqueas',
+  nah: 'nahum',
+  na: 'nahum',
+  hab: 'habacuc',
+  sof: 'sofonias',
+  hag: 'hageo',
+  hg: 'hageo',
+  zac: 'zacarias',
+  zc: 'zacarias',
+  mal: 'malaquias',
+  ml: 'malaquias',
   mt: 'mateo',
+  mat: 'mateo',
   mr: 'marcos',
   mc: 'marcos',
+  mar: 'marcos',
   lc: 'lucas',
+  luc: 'lucas',
+  lk: 'lucas',
   jn: 'juan',
+  jua: 'juan',
+  john: 'juan',
   hch: 'hechos',
+  hech: 'hechos',
+  acts: 'hechos',
   ro: 'romanos',
   rom: 'romanos',
+  '1 co': '1 corintios',
+  '1 cor': '1 corintios',
+  '2 co': '2 corintios',
+  '2 cor': '2 corintios',
+  ga: 'galatas',
+  gal: 'galatas',
   ef: 'efesios',
+  efe: 'efesios',
   fil: 'filipenses',
+  flp: 'filipenses',
   col: 'colosenses',
+  '1 ts': '1 tesalonicenses',
+  '1 tes': '1 tesalonicenses',
+  '2 ts': '2 tesalonicenses',
+  '2 tes': '2 tesalonicenses',
+  '1 ti': '1 timoteo',
+  '1 tim': '1 timoteo',
+  '1 tm': '1 timoteo',
+  '2 ti': '2 timoteo',
+  '2 tim': '2 timoteo',
+  '2 tm': '2 timoteo',
+  tit: 'tito',
+  tt: 'tito',
+  flm: 'filemon',
+  film: 'filemon',
   heb: 'hebreos',
+  he: 'hebreos',
   stg: 'santiago',
+  sant: 'santiago',
+  st: 'santiago',
+  '1 pe': '1 pedro',
+  '1 ped': '1 pedro',
+  '1 p': '1 pedro',
+  '2 pe': '2 pedro',
+  '2 ped': '2 pedro',
+  '2 p': '2 pedro',
+  '1 jn': '1 juan',
+  '1 jua': '1 juan',
+  '2 jn': '2 juan',
+  '2 jua': '2 juan',
+  '3 jn': '3 juan',
+  '3 jua': '3 juan',
+  jud: 'judas',
   ap: 'apocalipsis',
+  apo: 'apocalipsis',
   apoc: 'apocalipsis',
+  rev: 'apocalipsis',
 };
+
+function canonicalizeBibleBookName(raw: string): { canonical: string; numPrefix: string; core: string } {
+  let s = normalizeSearchText(raw)
+    .replace(/[.,;:()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Normalize leading ordinal/Roman numerals (1a, 1ª, 1ra, I, II, III, Primera, Segunda, Tercera)
+  s = s
+    .replace(/^(?:primera|1ra|1a|1ª|1°|i)\s+/i, '1 ')
+    .replace(/^(?:segunda|2da|2a|2ª|2°|ii)\s+/i, '2 ')
+    .replace(/^(?:tercera|3ra|3a|3ª|3°|iii)\s+/i, '3 ')
+    // Split glued number+book like "1co", "1jn", "1juan", "2timoteo"
+    .replace(/^([1-3])([a-z])/, '$1 $2')
+    // Strip common liturgical prefixes found in FreeShow .fsb Spanish Bibles
+    .replace(/^(?:el\s+)?(?:santo\s+)?evangelio\s+segun\s+/i, '')
+    .replace(/^(?:epistola|carta)\s+(?:de\s+san\s+pablo\s+)?a\s+los\s+/i, '')
+    .replace(/^(?:el\s+)?libro\s+de\s+(?:los\s+|las\s+)?/i, '')
+    .replace(/^segun\s+/i, '')
+    .replace(/^(?:san|santo|s)\s+/i, '')
+    .replace(/^los\s+hechos(?:\s+de\s+los\s+apostoles)?$/i, 'hechos')
+    .replace(/^hechos\s+de\s+los\s+apostoles$/i, 'hechos')
+    .replace(/^revelacion$/i, 'apocalipsis')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Also strip "san " after a leading number (e.g. "1 san juan" -> "1 juan")
+  s = s.replace(/^([1-3])\s+(?:de\s+)?(?:san|santo|s)\s+/, '$1 ');
+
+  const mapped = BOOK_ABBREVS[s] ?? s;
+  const numMatch = mapped.match(/^([1-3])\s+(.+)$/);
+  return {
+    canonical: mapped,
+    numPrefix: numMatch ? numMatch[1] : '',
+    core: numMatch ? numMatch[2] : mapped,
+  };
+}
+
+function parseBibleReferenceQuery(trimmed: string): {
+  rawBook: string;
+  chapter: number;
+  startVerse: number | null;
+  endVerse: number | null;
+} | null {
+  // Supports:
+  // "Juan 3:15", "juan 3:15-18", "Juan 3:15 - 18", "Juan 3:15 al 18", "Juan 3 15", "Juan 3 15-18",
+  // "Juan 3,15-18", "1 Corintios 13:4-7", "1ª Juan 4:8", "Cantar de los Cantares 2:1-4", "Salmos 23"
+  const m = trimmed.match(
+    /^(.+?)\s+(\d{1,3})(?:\s*(?:[:.,]|\s+)\s*(\d{1,3})(?:\s*(?:[-–—]|al|a)\s*(\d{1,3}))?)?$/i
+  );
+  if (!m) return null;
+  const rawBook = m[1].trim();
+  if (!rawBook || !/[a-zA-ZáéíóúÁÉÍÓÚñÑ]/.test(rawBook)) return null;
+  const chapter = Number(m[2]);
+  const v1 = m[3] ? Number(m[3]) : null;
+  const v2 = m[4] ? Number(m[4]) : v1;
+  if (!Number.isFinite(chapter) || chapter <= 0) return null;
+  if (v1 !== null && v2 !== null) {
+    return {
+      rawBook,
+      chapter,
+      startVerse: Math.min(v1, v2),
+      endVerse: Math.max(v1, v2),
+    };
+  }
+  return { rawBook, chapter, startVerse: null, endVerse: null };
+}
 
 export interface DatabaseInitOptions {
   dbFilePath: string;
@@ -736,34 +923,61 @@ export class JaProyeccionesDatabase {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
-    const refMatch = trimmed.match(
-      /^([1-3]?\s*[a-zA-ZáéíóúÁÉÍÓÚñÑ.]+(?:\s+[a-zA-ZáéíóúÁÉÍÓÚñÑ]+)?)\s+(\d+)(?::(\d+)(?:-(\d+))?)?$/
-    );
-    if (refMatch) {
-      const rawBook = normalizeSearchText(refMatch[1]).replace(/\./g, '');
-      const bookNorm = BOOK_ABBREVS[rawBook] ?? rawBook;
-      const chapter = Number(refMatch[2]);
-      const startVerse = refMatch[3] ? Number(refMatch[3]) : null;
-      const endVerse = refMatch[4] ? Number(refMatch[4]) : startVerse;
+    const parsedRef = parseBibleReferenceQuery(trimmed);
+    if (parsedRef) {
+      const qBook = canonicalizeBibleBookName(parsedRef.rawBook);
+      const installedBooks = this.getBibleBooks(versionId);
+      const scored = installedBooks.map((book) => ({
+        book,
+        ...canonicalizeBibleBookName(book),
+      }));
 
-      let sql = `SELECT book, chapter, verse, text FROM bible_verses WHERE version_id = ? AND book_norm LIKE ? AND chapter = ?`;
-      const params: (string | number)[] = [versionId, `${bookNorm}%`, chapter];
-      if (startVerse !== null && endVerse !== null) {
-        sql += ` AND verse >= ? AND verse <= ?`;
-        params.push(startVerse, endVerse);
-      }
-      sql += ` ORDER BY verse ASC LIMIT ?`;
-      params.push(limit);
+      // Tier 1: Exact canonical match (e.g. "juan" -> "Juan" or "San Juan", NEVER "1 Juan"!)
+      let matchedBooks = scored
+        .filter((b) => b.canonical === qBook.canonical)
+        .map((b) => b.book);
 
-      const stmt = this.db.prepare(sql);
-      stmt.bind(params);
-      const out: BibleVerse[] = [];
-      while (stmt.step()) {
-        const r = stmt.get();
-        out.push({ book: String(r[0]), chapter: Number(r[1]), verse: Number(r[2]), text: String(r[3]) });
+      // Tier 2: Exact prefix match preserving numeric prefix (e.g. "rom" -> "Romanos", "1 cor" -> "1 Corintios")
+      if (matchedBooks.length === 0) {
+        matchedBooks = scored
+          .filter(
+            (b) =>
+              b.numPrefix === qBook.numPrefix &&
+              (b.core.startsWith(qBook.core) || qBook.core.startsWith(b.core))
+          )
+          .map((b) => b.book);
       }
-      stmt.free();
-      if (out.length > 0) return out;
+
+      // Tier 3: Substring match preserving numeric prefix (e.g. "cantares" inside "Cantar de los Cantares")
+      if (matchedBooks.length === 0 && qBook.core.length >= 3) {
+        matchedBooks = scored
+          .filter(
+            (b) => b.numPrefix === qBook.numPrefix && b.core.includes(qBook.core)
+          )
+          .map((b) => b.book);
+      }
+
+      if (matchedBooks.length > 0) {
+        const placeholders = matchedBooks.map(() => '?').join(', ');
+        let sql = `SELECT book, chapter, verse, text FROM bible_verses WHERE version_id = ? AND book IN (${placeholders}) AND chapter = ?`;
+        const params: (string | number)[] = [versionId, ...matchedBooks, parsedRef.chapter];
+        if (parsedRef.startVerse !== null && parsedRef.endVerse !== null) {
+          sql += ` AND verse >= ? AND verse <= ?`;
+          params.push(parsedRef.startVerse, parsedRef.endVerse);
+        }
+        sql += ` ORDER BY id ASC LIMIT ?`;
+        params.push(limit);
+
+        const stmt = this.db.prepare(sql);
+        stmt.bind(params);
+        const out: BibleVerse[] = [];
+        while (stmt.step()) {
+          const r = stmt.get();
+          out.push({ book: String(r[0]), chapter: Number(r[1]), verse: Number(r[2]), text: String(r[3]) });
+        }
+        stmt.free();
+        if (out.length > 0) return out;
+      }
     }
 
     const stmt = this.db.prepare(

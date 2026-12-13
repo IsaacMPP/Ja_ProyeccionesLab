@@ -12,6 +12,7 @@ import { parseBibleContent } from '../shared/bibleParser';
 import { scanMultipleHymnalRoots, scanMultipleHymnalRootsAsync } from './hymnalScanner';
 import type { OperationProgress } from '../shared/types';
 import { scanAdditionalMultimediaFolders, scanLibraryDirectory } from './libraryScanner';
+import { ContentDedupeIndex } from './assetDedupe';
 import type { JaProyeccionesDatabase } from './database';
 
 export interface PortableLayout {
@@ -171,11 +172,12 @@ function scanFlatFilesIntoAssets(
   }
 ): Asset[] {
   if (!fs.existsSync(dir)) return [];
-  const existingPaths = new Set(
-    opts.existingAssets
-      .map((a) => (a.externalPath ? path.resolve(a.externalPath).toLowerCase() : ''))
-      .filter(Boolean)
-  );
+  const dedupeIndex = new ContentDedupeIndex();
+  for (const a of opts.existingAssets) {
+    if (a.status !== 'available') continue;
+    const phys = a.managedPath || (a.rootPath && a.relativePath ? path.resolve(a.rootPath, a.relativePath) : a.externalPath);
+    if (phys) dedupeIndex.registerExisting(phys, a.fileSize, a.contentHash);
+  }
   const now = new Date().toISOString();
   const added: Asset[] = [];
 
@@ -192,11 +194,12 @@ function scanFlatFilesIntoAssets(
         if (!entry.name.startsWith('.')) walk(full);
       } else if (entry.isFile()) {
         const resolved = path.resolve(full);
-        if (existingPaths.has(resolved.toLowerCase())) continue;
         const ext = path.extname(entry.name);
         const det = detectMediaTypeFromExtension(ext);
         if (!opts.allowedMediaTypes.includes(det.mediaType)) continue;
         const stat = fs.statSync(resolved);
+        const dedupeRes = dedupeIndex.checkAndRegister(resolved, stat.size);
+        if (dedupeRes.isDuplicate) continue;
         added.push({
           id: generateId(opts.category === 'fondos' ? 'bg' : opts.category === 'documentos' ? 'pdf' : 'med'),
           category: opts.category,
@@ -208,12 +211,12 @@ function scanFlatFilesIntoAssets(
           tags: [opts.category, 'portable'],
           fileSize: stat.size,
           mtimeMs: stat.mtimeMs,
+          contentHash: dedupeRes.contentHash,
           status: 'available',
           codecWarning: det.compatibilityNote,
           source: opts.source,
           updatedAt: now,
         });
-        existingPaths.add(resolved.toLowerCase());
       }
     }
   };

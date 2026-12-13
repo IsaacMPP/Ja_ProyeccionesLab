@@ -37,7 +37,11 @@ import {
   sortHymnalItemsNaturally,
 } from './hymnalScanner';
 import { scanAdditionalMultimediaFolders, scanLibraryDirectory } from './libraryScanner';
-import { filterValidPlaylistEntries, findExistingDuplicateAsset } from './assetDedupe';
+import {
+  ContentDedupeIndex,
+  filterValidPlaylistEntries,
+  findExistingDuplicateAsset,
+} from './assetDedupe';
 import { importPowerPointPresentation } from './pptxImporter';
 import {
   ensureCompatibleMp4Path,
@@ -1426,24 +1430,23 @@ function registerIpcHandlers(): void {
     if (res.canceled || res.filePaths.length === 0) return db.listHymnalItems(collectionId);
 
     const existing = db.listHymnalItems(collectionId);
-    const seen = new Set(
-      existing.map((i) => path.resolve(i.rootPath, i.relativePath).toLowerCase())
-    );
+    const contentDedupe = new ContentDedupeIndex();
+    for (const it of existing) {
+      contentDedupe.registerExisting(path.resolve(it.rootPath, it.relativePath), it.fileSize);
+    }
     const added: HymnalMediaItem[] = [];
 
     for (const fp of res.filePaths) {
       const check = validateExplicitFilePath(fp);
       if (!check.ok || !check.resolvedPath) continue;
-      const key = check.resolvedPath.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const stat = fs.statSync(check.resolvedPath);
+      if (contentDedupe.checkAndRegister(check.resolvedPath, stat.size).isDuplicate) continue;
 
       const dir = path.dirname(check.resolvedPath);
       const fileName = path.basename(check.resolvedPath);
       const ext = path.extname(fileName).toLowerCase();
       const det = detectMediaTypeFromExtension(ext);
       const parsed = parseHymnFilename(path.basename(fileName, ext));
-      const stat = fs.statSync(check.resolvedPath);
 
       added.push({
         id: `${collectionId}:${dir.toLowerCase()}::${fileName.toLowerCase()}`,

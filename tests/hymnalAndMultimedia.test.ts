@@ -182,4 +182,38 @@ describe('Himnario, Cantos Juveniles, Multimedia y Seguridad de Rutas', () => {
     expect(resolveSafePathWithinRoot(root, '../secret.mp4').ok).toBe(false);
     expect(resolveSafePathWithinRoot(root, `..\\${path.basename(sibling)}\\secret.mp4`).ok).toBe(false);
   });
+
+  it('T31: deduplicates exact byte-identical videos/images across folders while preserving distinct files with similar names (Luz canto vs Luz canto 1)', async () => {
+    const folderA = makeTempDir('ja-dedupe-folderA-');
+    const folderB = makeTempDir('ja-dedupe-folderB-');
+
+    // Create 256 KB buffer A ("Luz canto") and identical-size 256 KB buffer B ("Luz canto 1" with 1 byte changed in middle!)
+    const bufLuz = Buffer.alloc(256 * 1024, 0x41);
+    const bufLuz1 = Buffer.from(bufLuz);
+    bufLuz1[128 * 1024] = 0x42; // Different content even though exact same byte size & similar name!
+    const bufImg = Buffer.alloc(4096, 0x7f);
+
+    fs.writeFileSync(path.join(folderA, 'Luz canto.mp4'), bufLuz);
+    fs.writeFileSync(path.join(folderA, 'Fondo Iglesia.jpg'), bufImg);
+
+    // Folder B has: exact copy of Luz canto (renamed!), distinct "Luz canto 1.mp4", and exact copy of image
+    fs.writeFileSync(path.join(folderB, 'Copia exacta de Luz.mp4'), bufLuz);
+    fs.writeFileSync(path.join(folderB, 'Luz canto 1.mp4'), bufLuz1);
+    fs.writeFileSync(path.join(folderB, 'Fondo Iglesia duplicado.jpg'), bufImg);
+
+    // 1) Multimedia across two linked folders
+    const mediaAssets = scanAdditionalMultimediaFolders([folderA, folderB], [], []);
+    const mediaNames = mediaAssets.map((a) => a.displayName).sort();
+    expect(mediaAssets).toHaveLength(3);
+    expect(mediaNames).toEqual(['Fondo Iglesia', 'Luz canto', 'Luz canto 1']);
+
+    // 2) Cantos JA (sync & async) across two linked folders
+    const syncCantos = scanMultipleHymnalRoots('cantos-juveniles', [folderA, folderB]);
+    expect(syncCantos.items).toHaveLength(2);
+    expect(syncCantos.items.map((i) => i.title).sort()).toEqual(['Luz canto', 'Luz canto 1']);
+
+    const asyncCantos = await scanMultipleHymnalRootsAsync('cantos-juveniles', [folderA, folderB]);
+    expect(asyncCantos.items).toHaveLength(2);
+    expect(asyncCantos.items.map((i) => i.title).sort()).toEqual(['Luz canto', 'Luz canto 1']);
+  });
 });

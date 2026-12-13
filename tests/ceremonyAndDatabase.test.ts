@@ -241,4 +241,64 @@ describe('UMSE 2026 Ceremonial Engine — Honores, 5 Ceremonias, Duraciones y As
     expect(isEditableElement({ tagName: 'BUTTON' } as unknown as Element)).toBe(false);
     expect(isEditableElement(null)).toBe(false);
   });
+
+  it('T30: Bible search supports full names (juan 3:15, San Juan), ranges (Juan 3:15-18), numbered books, and never confuses Juan with 1 Juan', async () => {
+    const dir = makeTempDir('ja-db-bible-ref-');
+    const db = new JaProyeccionesDatabase({
+      dbFilePath: path.join(dir, 'lab.sqlite'),
+      managedMediaRoot: path.join(dir, 'media'),
+    });
+    await db.initialize();
+
+    db.importBibleVersion(
+      {
+        id: 'rvr-fsb',
+        name: 'Reina-Valera 1960',
+        abbreviation: 'RVR60',
+        source: 'rvr60.fsb',
+        copyrightNotice: 'Local',
+        verseCount: 9,
+        importedAt: new Date().toISOString(),
+      },
+      [
+        { book: 'San Juan', chapter: 3, verse: 15, text: 'Para que todo aquel que en él cree...' },
+        { book: 'San Juan', chapter: 3, verse: 16, text: 'Porque de tal manera amó Dios al mundo...' },
+        { book: 'San Juan', chapter: 3, verse: 17, text: 'Porque no envió Dios a su Hijo al mundo...' },
+        { book: 'San Juan', chapter: 3, verse: 18, text: 'El que en él cree, no es condenado...' },
+        { book: '1ª Juan', chapter: 3, verse: 15, text: 'Todo aquel que aborrece a su hermano...' },
+        { book: '1ª Juan', chapter: 4, verse: 8, text: 'Dios es amor.' },
+        { book: '1ª Corintios', chapter: 13, verse: 4, text: 'El amor es sufrido, es benigno.' },
+        { book: 'Salmo', chapter: 23, verse: 1, text: 'Jehová es mi pastor; nada me faltará.' },
+        { book: 'Salmo', chapter: 23, verse: 2, text: 'En lugares de delicados pastos me hará descansar.' },
+      ]
+    );
+
+    // Full book name lowercase against "San Juan" -> ONLY San Juan 3:15 (NOT 1ª Juan 3:15!)
+    const juan15 = db.searchBibleVerses('rvr-fsb', 'juan 3:15');
+    expect(juan15).toHaveLength(1);
+    expect(juan15[0].book).toBe('San Juan');
+    expect(juan15[0].verse).toBe(15);
+
+    // Verse range with full name -> returns all 4 verses 15..18 in order
+    const range1 = db.searchBibleVerses('rvr-fsb', 'Juan 3:15-18');
+    expect(range1.map((v) => v.verse)).toEqual([15, 16, 17, 18]);
+    expect(range1.every((v) => v.book === 'San Juan')).toBe(true);
+
+    // Alternate range formats ("al", spaces, space separator)
+    expect(db.searchBibleVerses('rvr-fsb', 'juan 3:15 al 17').map((v) => v.verse)).toEqual([15, 16, 17]);
+    expect(db.searchBibleVerses('rvr-fsb', 'juan 3 15 - 16').map((v) => v.verse)).toEqual([15, 16]);
+
+    // Numbered books ("1 juan 4:8", "1 corintios 13:4", "1jn 4:8")
+    const oneJohn = db.searchBibleVerses('rvr-fsb', '1 juan 4:8');
+    expect(oneJohn).toHaveLength(1);
+    expect(oneJohn[0].book).toBe('1ª Juan');
+    expect(db.searchBibleVerses('rvr-fsb', '1jn 4:8')).toHaveLength(1);
+    expect(db.searchBibleVerses('rvr-fsb', '1 corintios 13:4')).toHaveLength(1);
+
+    // Whole chapter ("salmos 23" matches "Salmo")
+    const ps23 = db.searchBibleVerses('rvr-fsb', 'salmos 23');
+    expect(ps23).toHaveLength(2);
+
+    db.markCleanShutdown();
+  });
 });

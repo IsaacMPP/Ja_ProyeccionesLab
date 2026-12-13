@@ -11,6 +11,7 @@ import {
   shouldIgnoreScannedFile,
 } from '../shared/utils';
 import { isSupportedMediaExtension, resolveSafePathWithinRoot } from './security';
+import { ContentDedupeIndex } from './assetDedupe';
 
 export interface ScanFolderOutcome {
   rootPath: string;
@@ -204,6 +205,19 @@ export function scanLibraryDirectory(
     };
   });
 
+  // Seed content deduplicator with all currently available assets so additional scanned files
+  // never duplicate an identical byte-for-byte video/image/audio already in the library
+  const dedupeIndex = new ContentDedupeIndex();
+  for (const a of updatedAssets) {
+    if (a.status !== 'available') continue;
+    const phys = a.managedPath
+      ? a.managedPath
+      : a.relativePath
+        ? path.resolve(a.rootPath || rootPath, a.relativePath)
+        : a.externalPath;
+    if (phys) dedupeIndex.registerExisting(phys, a.fileSize, a.contentHash);
+  }
+
   let additionalScannedCount = 0;
   for (const rel of files) {
     if (matchedRelPaths.has(rel.toLowerCase())) continue;
@@ -213,6 +227,9 @@ export function scanLibraryDirectory(
     if (!check.ok || !check.resolvedPath) continue;
 
     const stat = fs.statSync(check.resolvedPath);
+    const dedupeRes = dedupeIndex.checkAndRegister(check.resolvedPath, stat.size);
+    if (dedupeRes.isDuplicate) continue;
+
     const ext = path.extname(rel);
     const detected = detectMediaTypeFromExtension(ext);
     const { category, ministry } = inferCategoryFromRelativePath(rel);
@@ -229,6 +246,7 @@ export function scanLibraryDirectory(
       tags: [category, ministry, detected.mediaType],
       fileSize: stat.size,
       mtimeMs: stat.mtimeMs,
+      contentHash: dedupeRes.contentHash,
       status: 'available',
       codecWarning: detected.compatibilityNote,
       source: 'scanned',
@@ -258,8 +276,42 @@ export function scanAdditionalMultimediaFolders(
   existingAssets: Asset[]
 ): Asset[] {
   const now = new Date().toISOString();
+  const dedupeIndex = new ContentDedupeIndex();
+  const keptExisting: Asset[] = [];
+
+  // Keep non-scanned/catalog assets first and deduplicate any legacy byte-identical scanned multimedia copies
+  for (const asset of existingAssets) {
+    const phys = asset.managedPath
+      ? asset.managedPath
+      : asset.rootPath && asset.relativePath
+        ? path.resolve(asset.rootPath, asset.relativePath)
+        : asset.externalPath;
+
+    const isScannedMultimedia =
+      asset.source === 'scanned' &&
+      Boolean(asset.rootPath) &&
+      asset.tags.includes('multimedia');
+
+    if (isScannedMultimedia && phys && fs.existsSync(phys)) {
+      const checkDup = dedupeIndex.checkAndRegister(phys, asset.fileSize, asset.contentHash);
+      if (checkDup.isDuplicate) {
+        continue;
+      }
+      keptExisting.push(
+        checkDup.contentHash && !asset.contentHash
+          ? { ...asset, contentHash: checkDup.contentHash }
+          : asset
+      );
+    } else {
+      if (asset.status === 'available' && phys) {
+        dedupeIndex.registerExisting(phys, asset.fileSize, asset.contentHash);
+      }
+      keptExisting.push(asset);
+    }
+  }
+
   const existingKeys = new Set(
-    existingAssets
+    keptExisting
       .filter((a) => a.rootPath && a.relativePath)
       .map((a) => `${a.rootPath!.toLowerCase()}::${a.relativePath!.toLowerCase()}`)
   );
@@ -280,6 +332,11 @@ export function scanAdditionalMultimediaFolders(
       if (!check.ok || !check.resolvedPath) continue;
 
       const stat = fs.statSync(check.resolvedPath);
+      // Exact content check (size -> 3-point partial hash -> full SHA-256 confirmation):
+      // omits byte-identical copies across folders while preserving distinct files with similar names!
+      const dedupeRes = dedupeIndex.checkAndRegister(check.resolvedPath, stat.size);
+      if (dedupeRes.isDuplicate) continue;
+
       const ext = path.extname(rel);
       const detected = detectMediaTypeFromExtension(ext);
 
@@ -300,6 +357,7 @@ export function scanAdditionalMultimediaFolders(
         tags: ['multimedia', detected.mediaType],
         fileSize: stat.size,
         mtimeMs: stat.mtimeMs,
+        contentHash: dedupeRes.contentHash,
         status: 'available',
         codecWarning: detected.compatibilityNote,
         source: 'scanned',
@@ -309,5 +367,5 @@ export function scanAdditionalMultimediaFolders(
     }
   }
 
-  return [...existingAssets, ...added];
+  return [...keptExisting, ...added];
 }

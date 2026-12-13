@@ -511,12 +511,19 @@ export const BibliaView: React.FC<Props> = ({
     });
     setSearchResults(found);
     setSelectedVerseIdx(0);
-    setRangeEndIdx(null);
+    // If the user searched a continuous verse range (e.g. "Juan 3:15-18"), select the full range automatically
+    const isSameChapterRange =
+      found.length > 1 &&
+      found.length <= 20 &&
+      /\d+\s*[:.,\s]\s*\d+\s*(?:[-–—]|al|a)\s*\d+/i.test(q) &&
+      found.every((v) => v.book === found[0].book && v.chapter === found[0].chapter);
+    const autoEndIdx = isSameChapterRange ? found.length - 1 : null;
+    setRangeEndIdx(autoEndIdx);
     if (found.length === 0) {
       onNotify(`Sin coincidencias para «${q}». El Programa vigente no fue modificado.`);
     } else {
-      // Prepare first result privately (NEVER auto-publish on Enter inside search!)
-      const firstScene = buildVerseGroupScene(found, 0, null, activeStyle);
+      // Prepare result privately (NEVER auto-publish on Enter inside search!)
+      const firstScene = buildVerseGroupScene(found, 0, autoEndIdx, activeStyle);
       if (firstScene) onPrepareScene(firstScene);
     }
   };
@@ -636,7 +643,7 @@ export const BibliaView: React.FC<Props> = ({
               <span className="search-input-icon">🔍</span>
               <input
                 className="input search-input-field"
-                placeholder="Buscar cita (Gn 1:1, Gn 1:1-3, Jn 3:16) o palabras... (Esc limpia)"
+                placeholder="Buscar cita (Juan 3:15, Juan 3:15-18, Gn 1:1) o palabras... (Esc limpia)"
                 value={searchQuery}
                 onChange={(e) => {
                   const next = e.target.value;
@@ -1385,6 +1392,20 @@ export const BibliaView: React.FC<Props> = ({
               </div>
               <div className="row" style={{ gap: 6 }}>
                 {currentVersion && <span className="badge">{currentVersion.abbreviation}</span>}
+                {searchResults !== null &&
+                  searchResults.length > 1 &&
+                  searchResults.every(
+                    (v) => v.book === searchResults[0].book && v.chapter === searchResults[0].chapter
+                  ) && (
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-live"
+                      onClick={() => handleExplicitPublishVerse(0, searchResults.length - 1)}
+                      title="Proyectar todos los versículos de este rango juntos"
+                    >
+                      ▶ Proyectar rango ({searchResults[0].verse}–{searchResults[searchResults.length - 1].verse})
+                    </button>
+                  )}
                 <button
                   className="btn btn-xs btn-primary"
                   disabled={activeVerseList.length === 0}
