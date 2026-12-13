@@ -732,6 +732,28 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     }
 
     if (scene.type === 'asset-video' && scene.mediaUrl) {
+      const syncAndStartMedia = (el: HTMLVideoElement) => {
+        if (isPrivatePreview) return;
+        if (isPublicOutput) {
+          el.muted = outputMuted;
+          el.volume = Math.max(0, Math.min(1, outputVolume * masterVolume));
+        } else {
+          el.muted = true;
+          el.volume = 0;
+        }
+        el.loop = outputLoop;
+        if (session && session.currentTime > 0.3 && Math.abs(el.currentTime - session.currentTime) > 0.65) {
+          try {
+            el.currentTime = session.currentTime;
+          } catch {
+            // ignore seek before ready
+          }
+        }
+        if (session?.playing && el.paused) {
+          el.play().catch(() => {});
+        }
+      };
+
       return (
         <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <video
@@ -739,13 +761,15 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
             ref={videoRef}
             src={scene.mediaUrl}
             playsInline
+            autoPlay={!isPrivatePreview && Boolean(session?.playing)}
             muted={isPrivatePreview ? previewLocalMuted : !isPublicOutput || outputMuted}
             preload="auto"
             onLoadedMetadata={(e) => {
-              if (!isPrivatePreview && session && session.currentTime > 0.3) {
-                e.currentTarget.currentTime = session.currentTime;
-              }
+              syncAndStartMedia(e.currentTarget);
               emitProgress(e.currentTarget);
+            }}
+            onCanPlay={(e) => {
+              syncAndStartMedia(e.currentTarget);
             }}
             onTimeUpdate={(e) => emitProgress(e.currentTarget)}
             onPlay={(e) => emitProgress(e.currentTarget)}
@@ -758,6 +782,28 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     }
 
     if (scene.type === 'asset-audio' && scene.mediaUrl) {
+      const syncAndStartAudio = (el: HTMLAudioElement) => {
+        if (isPrivatePreview) return;
+        if (isPublicOutput) {
+          el.muted = outputMuted;
+          el.volume = Math.max(0, Math.min(1, outputVolume * masterVolume));
+        } else {
+          el.muted = true;
+          el.volume = 0;
+        }
+        el.loop = outputLoop;
+        if (session && session.currentTime > 0.3 && Math.abs(el.currentTime - session.currentTime) > 0.65) {
+          try {
+            el.currentTime = session.currentTime;
+          } catch {
+            // ignore
+          }
+        }
+        if (session?.playing && el.paused) {
+          el.play().catch(() => {});
+        }
+      };
+
       return (
         <div style={{ width: '100%', height: '100%', background: '#040a14', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', position: 'relative' }}>
           {!isPrivatePreview && idleBackgroundUrl && renderIdleBackdrop()}
@@ -766,12 +812,14 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
               key={scene.mediaUrl}
               ref={audioRef}
               src={scene.mediaUrl}
+              autoPlay={!isPrivatePreview && Boolean(session?.playing)}
               preload="auto"
               onLoadedMetadata={(e) => {
-                if (!isPrivatePreview && session && session.currentTime > 0.3) {
-                  e.currentTarget.currentTime = session.currentTime;
-                }
+                syncAndStartAudio(e.currentTarget);
                 emitProgress(e.currentTarget);
+              }}
+              onCanPlay={(e) => {
+                syncAndStartAudio(e.currentTarget);
               }}
               onTimeUpdate={(e) => emitProgress(e.currentTarget)}
               onEnded={(e) => emitProgress(e.currentTarget, true)}
@@ -1357,18 +1405,39 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     visible: boolean;
   } | null>(null);
 
+  const freezeFadeTimerRef = useRef<number | null>(null);
+  const frozenPropsRef = useRef({
+    frozenSnapshotUrl,
+    frozenScene,
+    frozenTextCleared,
+    frozenShowLogoOverlay,
+    frozenIsBlack,
+  });
+  frozenPropsRef.current = {
+    frozenSnapshotUrl,
+    frozenScene,
+    frozenTextCleared,
+    frozenShowLogoOverlay,
+    frozenIsBlack,
+  };
+
   useEffect(() => {
+    if (freezeFadeTimerRef.current !== null) {
+      window.clearTimeout(freezeFadeTimerRef.current);
+      freezeFadeTimerRef.current = null;
+    }
     if (!isPublicOutput) {
       setFreezeLayer(null);
       return;
     }
     if (isFrozen) {
+      const f = frozenPropsRef.current;
       setFreezeLayer({
-        snapshotUrl: frozenSnapshotUrl ?? null,
-        scene: frozenScene ?? null,
-        textCleared: Boolean(frozenTextCleared),
-        showLogoOverlay: Boolean(frozenShowLogoOverlay),
-        isBlack: Boolean(frozenIsBlack),
+        snapshotUrl: f.frozenSnapshotUrl ?? null,
+        scene: f.frozenScene ?? null,
+        textCleared: Boolean(f.frozenTextCleared),
+        showLogoOverlay: Boolean(f.frozenShowLogoOverlay),
+        isBlack: Boolean(f.frozenIsBlack),
         visible: true,
       });
       return;
@@ -1379,39 +1448,68 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
       setFreezeLayer(null);
       return;
     }
-    const timer = window.setTimeout(() => {
+    freezeFadeTimerRef.current = window.setTimeout(() => {
+      freezeFadeTimerRef.current = null;
       setFreezeLayer(null);
     }, transitionMs + 90);
-    return () => window.clearTimeout(timer);
-  }, [
-    isPublicOutput,
-    isFrozen,
-    frozenSnapshotUrl,
-    frozenScene,
-    frozenTextCleared,
-    frozenShowLogoOverlay,
-    frozenIsBlack,
-    transitionMs,
-  ]);
+    return () => {
+      if (freezeFadeTimerRef.current !== null) {
+        window.clearTimeout(freezeFadeTimerRef.current);
+        freezeFadeTimerRef.current = null;
+      }
+    };
+  }, [isPublicOutput, isFrozen, frozenSnapshotUrl, transitionMs]);
 
-  const sceneKey = getSceneTransitionKey(scene, isPrivatePreview ? null : idleBackgroundUrl);
+  const effectiveIdleUrl = isPrivatePreview ? null : idleBackgroundUrl;
+  const sceneKey = getSceneTransitionKey(scene, effectiveIdleUrl);
+
+  // Always keep the latest render snapshot in a ref WITHOUT putting object references
+  // (`scene`) into the crossfade effect deps — IPC clones `scene` on every video timecode tick,
+  // which previously cancelled the rAF & timer mid-fade and left the incoming scene stuck at opacity 0!
+  const latestRenderRef = useRef({
+    scene,
+    textCleared: props.textCleared,
+    idleBackgroundUrl: effectiveIdleUrl,
+    idleBackgroundMediaType,
+  });
+  latestRenderRef.current = {
+    scene,
+    textCleared: props.textCleared,
+    idleBackgroundUrl: effectiveIdleUrl,
+    idleBackgroundMediaType,
+  };
+
   const prevSceneRef = useRef<{
     key: string;
     scene: ScenePayload | null;
     textCleared?: boolean;
     idleBackgroundUrl?: string | null;
+    idleBackgroundMediaType?: 'image' | 'video' | null;
   }>({
     key: sceneKey,
     scene,
     textCleared: props.textCleared,
-    idleBackgroundUrl: isPrivatePreview ? null : idleBackgroundUrl,
+    idleBackgroundUrl: effectiveIdleUrl,
+    idleBackgroundMediaType,
   });
+
+  // Keep prevSceneRef's payload fresh while staying on the SAME sceneKey
+  if (prevSceneRef.current.key === sceneKey) {
+    prevSceneRef.current = {
+      key: sceneKey,
+      scene,
+      textCleared: props.textCleared,
+      idleBackgroundUrl: effectiveIdleUrl,
+      idleBackgroundMediaType,
+    };
+  }
 
   const [outgoing, setOutgoing] = useState<{
     key: string;
     scene: ScenePayload | null;
     textCleared?: boolean;
     idleBackgroundUrl?: string | null;
+    idleBackgroundMediaType?: 'image' | 'video' | null;
   } | null>(null);
   const [fadingKey, setFadingKey] = useState<string | null>(null);
   const [fadeActive, setFadeActive] = useState(true);
@@ -1422,23 +1520,18 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
 
   useEffect(() => {
     const prev = prevSceneRef.current;
-    const effectiveIdle = isPrivatePreview ? null : idleBackgroundUrl;
+    const latest = latestRenderRef.current;
     if (prev.key === sceneKey) {
-      prevSceneRef.current = {
-        key: sceneKey,
-        scene,
-        textCleared: props.textCleared,
-        idleBackgroundUrl: effectiveIdle,
-      };
       return;
     }
 
     if (!canCrossfade) {
       prevSceneRef.current = {
         key: sceneKey,
-        scene,
-        textCleared: props.textCleared,
-        idleBackgroundUrl: effectiveIdle,
+        scene: latest.scene,
+        textCleared: latest.textCleared,
+        idleBackgroundUrl: latest.idleBackgroundUrl,
+        idleBackgroundMediaType: latest.idleBackgroundMediaType,
       };
       setOutgoing(null);
       setFadingKey(null);
@@ -1452,30 +1545,40 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     setFadeActive(false);
     prevSceneRef.current = {
       key: sceneKey,
-      scene,
-      textCleared: props.textCleared,
-      idleBackgroundUrl: effectiveIdle,
+      scene: latest.scene,
+      textCleared: latest.textCleared,
+      idleBackgroundUrl: latest.idleBackgroundUrl,
+      idleBackgroundMediaType: latest.idleBackgroundMediaType,
+    };
+
+    let activated = false;
+    const activateFade = () => {
+      if (activated) return;
+      activated = true;
+      setFadeActive(true);
     };
 
     let raf1 = 0;
     let raf2 = 0;
     raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        setFadeActive(true);
-      });
+      raf2 = window.requestAnimationFrame(activateFade);
     });
+    // Fallback timer guarantees opacity reaches 1 even if Chromium throttles rAF on a background/covered window!
+    const fallbackReveal = window.setTimeout(activateFade, 36);
 
     const timer = window.setTimeout(() => {
+      activateFade();
       setOutgoing(null);
       setFadingKey(null);
-    }, transitionMs + 80);
+    }, transitionMs + 90);
 
     return () => {
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
+      window.clearTimeout(fallbackReveal);
       window.clearTimeout(timer);
     };
-  }, [sceneKey, canCrossfade, transitionMs, scene, props.textCleared]);
+  }, [sceneKey, canCrossfade, transitionMs]);
 
   const incomingOpacity =
     isNewSceneThisRender || (fadingKey === sceneKey && !fadeActive) ? 0 : 1;
@@ -1500,6 +1603,7 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
           {outgoing && canCrossfade && (
             <div
               key={`out-${outgoing.key}`}
+              data-testid="scene-outgoing-layer"
               style={{
                 position: 'absolute',
                 inset: 0,
@@ -1511,7 +1615,7 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
                 scene={outgoing.scene}
                 textCleared={outgoing.textCleared}
                 idleBackgroundUrl={outgoing.idleBackgroundUrl}
-                idleBackgroundMediaType={idleBackgroundMediaType}
+                idleBackgroundMediaType={outgoing.idleBackgroundMediaType ?? idleBackgroundMediaType}
                 isPublicOutput={false}
                 isPrivatePreview={false}
                 outputMuted={true}
@@ -1524,6 +1628,7 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
           {/* Active / incoming scene layer */}
           <div
             key={canCrossfade ? `in-${sceneKey}` : 'active-layer'}
+            data-testid="scene-active-layer"
             style={{
               position: 'absolute',
               inset: 0,
