@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types';
 import { createDefaultSettings } from '../../shared/utils';
 import jaLogoOficial from '../assets/ja-logo-oficial.png';
+import { RemoteControlPanel } from '../components/RemoteControlPanel';
 
 type ConfigTab =
   | 'pantallas'
@@ -24,6 +25,7 @@ type ConfigTab =
   | 'reproduccion'
   | 'marca'
   | 'atajos'
+  | 'remoto'
   | 'datos'
   | 'diagnostico'
   | 'acerca';
@@ -36,6 +38,7 @@ const TABS: { id: ConfigTab; icon: string; label: string; keywords: string }[] =
   { id: 'reproduccion', icon: '▶', label: 'Reproducción', keywords: 'transicion fundido corte doble clic fin himno fondo video' },
   { id: 'marca', icon: '🎨', label: 'Marca y diseños', keywords: 'icono logo fondo reposo background video animado tema contraste apariencia' },
   { id: 'atajos', icon: '⌨', label: 'Atajos', keywords: 'teclado f9 f10 flechas acceso rapido' },
+  { id: 'remoto', icon: '📱', label: 'Control Remoto', keywords: 'ipad tablet celular wifi qr red local remoto predicador pin navegador' },
   { id: 'datos', icon: '💾', label: 'Datos y respaldo', keywords: 'sqlite carpeta datos backup portable' },
   { id: 'diagnostico', icon: '🩺', label: 'Diagnóstico', keywords: 'reporte error log copiar escaneo' },
   { id: 'acerca', icon: 'ℹ', label: 'Acerca de', keywords: 'acerca de autor creador isaac manuel perez pavia historia proposito iglesia cabina version' },
@@ -105,7 +108,7 @@ export const ConfiguracionView: React.FC<Props> = ({
     const physicalOutputs = liveState.outputs.filter((o) => !o.isLocalProgram);
     const lines = [
       `=== DIAGNÓSTICO LOCAL — JA PROYECCIONES LAB ===`,
-      `Versión: ${appInfo?.version ?? '1.27.0'} | AppID: ${appInfo?.appId ?? 'mx.japroyecciones.lab'}`,
+      `Versión: ${appInfo?.version ?? '1.28.0'} | AppID: ${appInfo?.appId ?? 'mx.japroyecciones.lab'}`,
       `Plataforma: ${appInfo?.platform ?? 'win32'} | Datos: ${sanitize(appInfo?.userDataPath ?? '')}`,
       `Bloqueo de salidas: ${liveState.outputsLocked ? 'ACTIVO' : 'Desactivado'} | Modo ensayo: ${liveState.rehearsalMode ? 'ON' : 'OFF'}`,
       ``,
@@ -706,6 +709,8 @@ export const ConfiguracionView: React.FC<Props> = ({
           )}
 
       {/* 8. DATOS Y RESPALDO */}
+      {tab === 'remoto' && <RemoteControlPanel onNotify={onNotify} />}
+
       {tab === 'datos' && (
         <div className="panel col">
           <strong>Almacenamiento atómico SQLite y Respaldo local (CFG-03)</strong>

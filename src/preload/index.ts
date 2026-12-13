@@ -139,6 +139,16 @@ const api: JaProyeccionesAPI = {
     return () => ipcRenderer.removeListener('app:dataChanged', handler);
   },
 
+  getRemoteControlStatus: () => ipcRenderer.invoke('remote:getStatus'),
+  updateRemoteControlConfig: (patch) => ipcRenderer.invoke('remote:updateConfig', patch),
+  openRemoteControlInBrowser: () => ipcRenderer.invoke('remote:openInBrowser'),
+  onRemoteControlStatusChanged: (cb) => {
+    const handler = (_evt: Electron.IpcRendererEvent, status: Parameters<typeof cb>[0]) =>
+      cb(status);
+    ipcRenderer.on('remote:statusChanged', handler);
+    return () => ipcRenderer.removeListener('remote:statusChanged', handler);
+  },
+
   exportBackup: () => ipcRenderer.invoke('backup:export'),
   restoreBackup: () => ipcRenderer.invoke('backup:restore'),
 };

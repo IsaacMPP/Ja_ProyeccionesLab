@@ -18,6 +18,7 @@ import type {
   Playlist,
   PlaylistEntry,
   Program,
+  RemoteControlStatus,
   ScenePayload,
   Settings,
   Slide,
@@ -30,6 +31,7 @@ import { MonitorsAndOutputsBar, type StageSizePreset } from './components/Monito
 import { SideQueuePanel } from './components/SideQueuePanel';
 import { SoloAudioController } from './components/SoloAudioController';
 import { SoloAudioFooterBar } from './components/SoloAudioFooterBar';
+import { RemoteControlPanel } from './components/RemoteControlPanel';
 
 import { BibliaView } from './modules/BibliaView';
 import { HimnarioView } from './modules/HimnarioView';
@@ -165,6 +167,8 @@ export const App: React.FC = () => {
   const [bibleStyles, setBibleStyles] = useState<BibleStyleConfig[]>([]);
   const [customTemplates, setCustomTemplates] = useState<ManualTextSlideData[]>([]);
   const [opProgress, setOpProgress] = useState<OperationProgress | null>(null);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteControlStatus | null>(null);
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -246,10 +250,15 @@ export const App: React.FC = () => {
     const unsubData = window.jaProyecciones.onDataChanged(() => {
       void loadAll();
     });
+    void window.jaProyecciones.getRemoteControlStatus().then(setRemoteStatus).catch(() => {});
+    const unsubRemote = window.jaProyecciones.onRemoteControlStatusChanged((st) => {
+      setRemoteStatus(st);
+    });
     return () => {
       unsubLive();
       unsubProg();
       unsubData();
+      unsubRemote();
     };
   }, [loadAll]);
 
@@ -867,6 +876,26 @@ export const App: React.FC = () => {
             <span>🖥</span>
             <span>
               Pantallas: <strong>{openOutputsCount}/{totalOutputsCount}</strong> ▾
+            </span>
+          </button>
+          <button
+            className={`topbar-status-chip topbar-chip-btn ${remoteStatus?.running ? 'is-live' : ''}`}
+            onClick={() => setRemoteModalOpen(true)}
+            title={
+              remoteStatus?.running
+                ? `Control Remoto Wi-Fi activo (${remoteStatus.connectedClients} conectados) — clic para ver QR y PIN`
+                : 'Activar Control Remoto Web para iPad, tablet o celular (Wi-Fi local)'
+            }
+          >
+            <span>📱</span>
+            <span>
+              Remoto
+              {remoteStatus?.running ? (
+                <>
+                  {' '}
+                  · <strong>{remoteStatus.connectedClients}</strong>
+                </>
+              ) : null}
             </span>
           </button>
           <span className={`topbar-status-chip ${physicalOutputs.length > 0 && openOutputsCount > 0 ? 'is-live' : 'is-local'}`}>
@@ -1644,6 +1673,42 @@ export const App: React.FC = () => {
             }}
           >
             {opProgress.detail}
+          </div>
+        </div>
+      )}
+
+      {remoteModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9990,
+            background: 'rgba(4, 13, 27, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 18,
+          }}
+          onClick={() => setRemoteModalOpen(false)}
+        >
+          <div
+            style={{
+              width: 'min(94vw, 660px)',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              background: 'var(--bg-app)',
+              border: '1px solid rgba(255, 209, 0, 0.45)',
+              borderRadius: 14,
+              padding: 14,
+              boxShadow: '0 22px 54px rgba(0, 0, 0, 0.65)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <RemoteControlPanel
+              compact
+              onNotify={notify}
+              onClose={() => setRemoteModalOpen(false)}
+            />
           </div>
         </div>
       )}

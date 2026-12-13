@@ -14,6 +14,7 @@ import type {
   OutputRole,
   Playlist,
   Program,
+  RemoteControlStatus,
   ScenePayload,
   Settings,
   Slide,
@@ -256,6 +257,18 @@ export interface JaProyeccionesAPI {
   onLiveStateChanged: (cb: (state: LiveState) => void) => () => void;
   onOperationProgress: (cb: (progress: OperationProgress) => void) => () => void;
   onDataChanged: (cb: (reason: string) => void) => () => void;
+
+  // Local Wi-Fi Web Remote Control (iPad / Tablet / Mobile)
+  getRemoteControlStatus: () => Promise<RemoteControlStatus>;
+  updateRemoteControlConfig: (patch: {
+    enabled?: boolean;
+    port?: number;
+    pinEnabled?: boolean;
+    pin?: string;
+    regeneratePin?: boolean;
+  }) => Promise<RemoteControlStatus>;
+  openRemoteControlInBrowser: () => Promise<boolean>;
+  onRemoteControlStatusChanged: (cb: (status: RemoteControlStatus) => void) => () => void;
 
   // Backups
   exportBackup: () => Promise<{ filePath: string; sizeBytes: number; exportedAt: string } | null>;

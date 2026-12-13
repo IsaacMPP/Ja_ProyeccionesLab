@@ -567,6 +567,33 @@ export interface Settings {
   clubAssetOrder?: Record<string, string[]>;
   /** Persisted YouTube video library shown as a visual grid in YouTubeView */
   savedYouTubeVideos?: SavedYouTubeVideo[];
+  /** Local Wi-Fi Web Remote Control (iPad / Tablet / Mobile) */
+  remoteControlEnabled?: boolean;
+  remoteControlPort?: number;
+  remoteControlPinEnabled?: boolean;
+  remoteControlPin?: string;
+}
+
+export type RemoteControlMode = 'operator' | 'preacher';
+
+export interface RemoteControlClientInfo {
+  id: string;
+  mode: RemoteControlMode;
+  deviceLabel: string;
+  connectedAt: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  port: number;
+  pinEnabled: boolean;
+  pin: string;
+  urls: string[];
+  primaryUrl: string | null;
+  qrSvg: string | null;
+  connectedClients: number;
+  clients: RemoteControlClientInfo[];
+  lastError: string | null;
 }
 
 export interface SavedYouTubeVideo {

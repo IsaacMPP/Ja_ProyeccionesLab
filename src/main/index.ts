@@ -16,6 +16,7 @@ import type {
   Playlist,
   PlaylistEntry,
   Program,
+  RemoteControlStatus,
   ScenePayload,
   Settings,
   Slide,
@@ -43,6 +44,7 @@ import {
   findExistingDuplicateAsset,
 } from './assetDedupe';
 import { importPowerPointPresentation } from './pptxImporter';
+import { RemoteControlServer } from './remoteControlServer';
 import {
   ensureCompatibleMp4Path,
   getCachedVideoPosterPath,
@@ -101,6 +103,32 @@ const forceDestroyOutputIds = new Set<string>();
 let isAppQuitting = false;
 let db: JaProyeccionesDatabase;
 let router: OutputRouter;
+let remoteServer: RemoteControlServer | null = null;
+
+async function captureOutputWindowFrame(outputId: string): Promise<string | null> {
+  try {
+    const win = outputWindows.get(outputId);
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      const captured = await win.webContents.capturePage();
+      if (!captured.isEmpty()) {
+        const jpegBuf = captured.toJPEG(90);
+        return `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
+      }
+    }
+  } catch {
+    // Graceful fallback if window is not visible or capture fails
+  }
+  return null;
+}
+
+function broadcastRemoteStatus(status: RemoteControlStatus): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('remote:statusChanged', status);
+  }
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.webContents.send('remote:statusChanged', status);
+  }
+}
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -1963,23 +1991,58 @@ function registerIpcHandlers(): void {
       const willFreeze =
         action.force !== undefined ? Boolean(action.force) : !Boolean(target?.isFrozen);
       if (willFreeze && target && !(currentState.outputsLocked && !target.isLocalProgram)) {
-        let frozenSnapshotUrl: string | null = null;
-        try {
-          const win = outputWindows.get(outputId);
-          if (win && !win.isDestroyed() && win.isVisible()) {
-            const captured = await win.webContents.capturePage();
-            if (!captured.isEmpty()) {
-              const jpegBuf = captured.toJPEG(92);
-              frozenSnapshotUrl = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
-            }
-          }
-        } catch {
-          // Graceful fallback to frozenScene rendering if capturePage fails
-        }
+        const frozenSnapshotUrl = await captureOutputWindowFrame(outputId);
         return router.setOutputAction(outputId, { ...action, frozenSnapshotUrl });
       }
     }
     return router.setOutputAction(outputId, action);
+  });
+
+  ipcMain.handle('remote:getStatus', async () => {
+    if (!remoteServer) {
+      return {
+        running: false,
+        port: 43120,
+        pinEnabled: true,
+        pin: '2026',
+        urls: [],
+        primaryUrl: null,
+        qrSvg: null,
+        connectedClients: 0,
+        clients: [],
+        lastError: null,
+      } satisfies RemoteControlStatus;
+    }
+    return remoteServer.getStatus();
+  });
+
+  ipcMain.handle(
+    'remote:updateConfig',
+    async (
+      _evt,
+      patch: {
+        enabled?: boolean;
+        port?: number;
+        pinEnabled?: boolean;
+        pin?: string;
+        regeneratePin?: boolean;
+      }
+    ) => {
+      if (!remoteServer) {
+        throw new Error('Servidor de Control Remoto no inicializado.');
+      }
+      const st = await remoteServer.updateConfig(patch);
+      broadcastDataChanged('settings');
+      return st;
+    }
+  );
+
+  ipcMain.handle('remote:openInBrowser', async () => {
+    if (!remoteServer) return false;
+    const st = await remoteServer.getStatus();
+    if (!st.running || !st.primaryUrl) return false;
+    await shell.openExternal(st.primaryUrl);
+    return true;
   });
   ipcMain.handle(
     'outputs:stepPresentation',
@@ -2146,7 +2209,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   // 1. Show Adobe / FreeShow-style JA Splash Window immediately (<100ms, crucial on USB!)
   const splash = createSplashWindow({
-    version: app.getVersion() || '1.27.0',
+    version: app.getVersion() || '1.28.0',
     isPortable: portableLayout.isPortable,
     iconPath: getEffectiveAppIconPath(),
   });
@@ -2195,6 +2258,18 @@ app.whenReady().then(async () => {
   }
 
   router.subscribe(() => broadcastLiveState());
+
+  remoteServer = new RemoteControlServer({
+    db,
+    router,
+    appVersion: app.getVersion() || '1.28.0',
+    getIconPngPath: () => getEffectiveAppIconPath() ?? null,
+    captureOutputFrame: captureOutputWindowFrame,
+    onStatusChanged: (st) => broadcastRemoteStatus(st),
+  });
+  if (settings.remoteControlEnabled) {
+    void remoteServer.start();
+  }
 
   // Fix YouTube Error 153 in Electron file:// windows by sending a valid app Referer header
   session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -2265,6 +2340,9 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isAppQuitting = true;
+  if (remoteServer) {
+    void remoteServer.stop();
+  }
   for (const [id, win] of Array.from(outputWindows.entries())) {
     forceDestroyOutputIds.add(id);
     if (!win.isDestroyed()) win.destroy();

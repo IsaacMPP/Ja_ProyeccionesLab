@@ -1,7 +1,7 @@
 {
   "name": "ja-proyecciones-lab",
   "productName": "JA Proyecciones Lab",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "description": "JA Proyecciones Lab — Consola audiovisual en vivo para la Iglesia Adventista del Séptimo Día y Ministerios Juveniles",
   "author": "Isaac Manuel Pérez Pavía",
   "license": "MIT",
@@ -22,8 +22,10 @@
     "dist:mac-split": "npm run build && electron-builder --mac dmg zip --arm64 --x64"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
     "lucide-react": "^1.16.0",
     "pdfjs-dist": "^5.5.207",
+    "qrcode": "^1.5.4",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "sql.js": "^1.14.1",

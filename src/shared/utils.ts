@@ -189,6 +189,10 @@ export function createDefaultSettings(managedMediaRoot = ''): Settings {
     lastOpenedProgramId: null,
     manualPdfPath: null,
     customAppIconPath: null,
+    remoteControlEnabled: false,
+    remoteControlPort: 43120,
+    remoteControlPinEnabled: true,
+    remoteControlPin: '2026',
   };
 }
 
