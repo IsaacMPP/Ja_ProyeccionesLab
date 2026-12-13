@@ -80,8 +80,9 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
     const startH = stageHeight;
     setIsDraggingSplitter(true);
     const onMove = (ev: MouseEvent) => {
-      const maxH = Math.max(280, Math.round(window.innerHeight * 0.54));
-      const next = Math.min(maxH, Math.max(222, startH + (ev.clientY - startY)));
+      const minH = window.innerHeight <= 820 ? 184 : 222;
+      const maxH = Math.max(240, Math.round(window.innerHeight * 0.54));
+      const next = Math.min(maxH, Math.max(minH, startH + (ev.clientY - startY)));
       onChangeStageHeight(next);
     };
     const onUp = () => {

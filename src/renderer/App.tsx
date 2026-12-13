@@ -89,13 +89,18 @@ const STICKY_SHELL_MODULES = new Set<ModuleId>([
 ]);
 
 function computeInitialStageHeight(): number {
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+  const minH = vh <= 820 ? 184 : 222;
+  const maxH = vh <= 820 ? Math.max(210, Math.round(vh * 0.36)) : 520;
   try {
     const saved = Number(localStorage.getItem('ja-stage-height'));
-    if (Number.isFinite(saved) && saved >= 222 && saved <= 520) return saved;
+    if (Number.isFinite(saved) && saved >= minH && saved <= maxH) return saved;
   } catch {
     // ignore
   }
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+  if (vh <= 820) {
+    return Math.min(205, Math.max(184, Math.round(vh * 0.28)));
+  }
   return Math.min(340, Math.max(240, Math.round(vh * 0.34)));
 }
 
@@ -271,11 +276,18 @@ export const App: React.FC = () => {
   const handleApplyStagePreset = useCallback(
     (preset: StageSizePreset) => {
       const vh = window.innerHeight || 900;
+      const isShort = vh <= 820;
       const target =
         preset === 'compact'
-          ? 232
+          ? isShort
+            ? 188
+            : 232
           : preset === 'normal'
-          ? Math.min(315, Math.max(265, Math.round(vh * 0.33)))
+          ? isShort
+            ? Math.min(230, Math.round(vh * 0.32))
+            : Math.min(315, Math.max(265, Math.round(vh * 0.33)))
+          : isShort
+          ? Math.min(290, Math.round(vh * 0.4))
           : Math.min(430, Math.max(345, Math.round(vh * 0.42)));
       handleChangeStageHeight(target);
     },
@@ -286,8 +298,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     const onResize = () => {
       const h = window.innerHeight;
-      const maxAllowed = Math.max(232, Math.round(h * 0.52));
-      setStageHeight((cur) => Math.max(222, Math.min(cur, maxAllowed)));
+      const minAllowed = h <= 820 ? 184 : 222;
+      const maxAllowed = Math.max(minAllowed + 20, Math.round(h * (h <= 820 ? 0.42 : 0.52)));
+      setStageHeight((cur) => Math.max(minAllowed, Math.min(cur, maxAllowed)));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);

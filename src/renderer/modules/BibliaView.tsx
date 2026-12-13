@@ -1124,15 +1124,15 @@ export const BibliaView: React.FC<Props> = ({
           </div>
         </div>
       ) : layoutMode === 'grid' && !searchResults ? (
-        /* VISTA CUADRICULADA — Matriz completa de libros por color + Capítulos (izq) y Versículos (der) */
+        /* VISTA CUADRICULADA — Libros (izq) + Capítulos y Versículos (der) lado a lado sin scroll vertical */
         <div className="bible-matrix-shell">
-          <div className="between" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <div className="between" style={{ gap: 6, flexWrap: 'wrap' }}>
             <div className="segmented">
               {(['all', 'AT', 'NT'] as const).map((t) => (
                 <button
                   key={t}
                   className={`segmented-btn ${testament === t ? 'active' : ''}`}
-                  style={{ padding: '3px 10px', fontSize: 11 }}
+                  style={{ padding: '2px 9px', fontSize: 11 }}
                   onClick={() => setTestament(t)}
                 >
                   {t === 'all' ? 'Todos' : t}
@@ -1159,76 +1159,81 @@ export const BibliaView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* 1) Matriz de libros abreviados con colores por categoría */}
-          <div className="bible-books-matrix">
-            {filteredBooks.map((b) => {
-              const meta = getBookVisualMeta(b);
-              const isSelected = selectedBook === b;
-              return (
-                <button
-                  key={b}
-                  className={`bible-book-tile ${isSelected ? 'active' : ''}`}
-                  style={{
-                    backgroundColor: meta.bg,
-                    color: meta.text,
-                    borderBottomColor: meta.border,
-                  }}
-                  title={b}
-                  onClick={() => {
-                    setSelectedBook(b);
-                    setSearchQuery('');
-                    setSearchResults(null);
-                  }}
-                >
-                  {meta.abbr}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 2) Mitad izquierda: Capítulos (blanco) | Mitad derecha: Versículos (dorado) */}
-          <div className="bible-numbers-split">
-            <div className="bible-numbers-pane">
-              <div className="between" style={{ fontSize: 11, color: 'var(--text-muted)', padding: '0 2px' }}>
-                <span>Capítulos de {selectedBook} ({chapters.length})</span>
-              </div>
-              <div className="bible-numbers-grid">
-                {chapters.map((ch) => (
-                  <button
-                    key={ch}
-                    className={`bible-num-cell is-chapter ${selectedChapter === ch ? 'active' : ''}`}
-                    onClick={() => {
-                      setSelectedChapter(ch);
-                      setSearchResults(null);
-                    }}
-                  >
-                    {ch}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="bible-numbers-pane" style={{ borderLeft: '1px solid var(--border-subtle)', paddingLeft: 10 }}>
-              <div className="between" style={{ fontSize: 11, color: 'var(--text-muted)', padding: '0 2px' }}>
-                <span>Versículos ({verses.length}) · Shift+clic para rango</span>
-              </div>
-              <div className="bible-numbers-grid">
-                {verses.map((v, idx) => {
-                  const inRange =
-                    rangeEndIdx !== null
-                      ? idx >= selectedVerseIdx && idx <= rangeEndIdx
-                      : idx === selectedVerseIdx;
+          <div className="bible-matrix-workspace">
+            {/* 1) Mitad izquierda: Matriz de los 66 libros por color */}
+            <div className="bible-books-pane">
+              <div className="bible-books-matrix">
+                {filteredBooks.map((b) => {
+                  const meta = getBookVisualMeta(b);
+                  const isSelected = selectedBook === b;
                   return (
                     <button
-                      key={`${v.chapter}-${v.verse}-${idx}`}
-                      className={`bible-num-cell is-verse ${inRange ? 'active' : ''}`}
-                      title={`${v.book} ${v.chapter}:${v.verse} — ${v.text}`}
-                      onClick={(e) => handleSelectVerseClick(idx, e.shiftKey)}
+                      key={b}
+                      className={`bible-book-tile ${isSelected ? 'active' : ''}`}
+                      style={{
+                        backgroundColor: meta.bg,
+                        color: meta.text,
+                        borderBottomColor: meta.border,
+                      }}
+                      title={b}
+                      onClick={() => {
+                        setSelectedBook(b);
+                        setSearchQuery('');
+                        setSearchResults(null);
+                      }}
                     >
-                      {v.verse}
+                      {meta.abbr}
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* 2) Mitad derecha: Capítulos (blanco) | Versículos (dorado) visibles a la vez */}
+            <div className="bible-numbers-split">
+              <div className="bible-numbers-pane">
+                <div className="between" style={{ fontSize: 10.5, color: 'var(--text-muted)', padding: '0 2px' }}>
+                  <span>Cap. {selectedBook} ({chapters.length})</span>
+                </div>
+                <div className="bible-numbers-grid">
+                  {chapters.map((ch) => (
+                    <button
+                      key={ch}
+                      className={`bible-num-cell is-chapter ${selectedChapter === ch ? 'active' : ''}`}
+                      onClick={() => {
+                        setSelectedChapter(ch);
+                        setSearchQuery('');
+                        setSearchResults(null);
+                      }}
+                    >
+                      {ch}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bible-numbers-pane bible-verses-pane">
+                <div className="between" style={{ fontSize: 10.5, color: 'var(--text-muted)', padding: '0 2px' }}>
+                  <span>Vers. ({verses.length}) · Shift+clic rango</span>
+                </div>
+                <div className="bible-numbers-grid">
+                  {verses.map((v, idx) => {
+                    const inRange =
+                      rangeEndIdx !== null
+                        ? idx >= selectedVerseIdx && idx <= rangeEndIdx
+                        : idx === selectedVerseIdx;
+                    return (
+                      <button
+                        key={`${v.chapter}-${v.verse}-${idx}`}
+                        className={`bible-num-cell is-verse ${inRange ? 'active' : ''}`}
+                        title={`${v.book} ${v.chapter}:${v.verse} — ${v.text}`}
+                        onClick={(e) => handleSelectVerseClick(idx, e.shiftKey)}
+                      >
+                        {v.verse}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
