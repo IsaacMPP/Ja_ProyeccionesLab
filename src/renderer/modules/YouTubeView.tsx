@@ -16,6 +16,7 @@ interface Props {
   onUpdateSettings: (patch: Partial<Settings>) => Promise<void>;
   onPrepareScene: (scene: ScenePayload) => void;
   onPublishScene: (scene: ScenePayload) => void;
+  onPlaySoloAudio?: (opts: { mediaUrl: string; title: string }) => void;
   onAddYouTubeToPlaylist: (entry: SavedYouTubeVideo) => void;
   onAddYouTubeToProgram?: (entry: SavedYouTubeVideo) => void;
   onNotify: (msg: string) => void;
@@ -30,6 +31,7 @@ export const YouTubeView: React.FC<Props> = ({
   onUpdateSettings,
   onPrepareScene,
   onPublishScene,
+  onPlaySoloAudio,
   onAddYouTubeToPlaylist,
   onAddYouTubeToProgram,
   onNotify,
@@ -260,6 +262,20 @@ export const YouTubeView: React.FC<Props> = ({
                 >
                   ▶ Proyectar ahora
                 </button>
+                {onPlaySoloAudio && (
+                  <button
+                    className="btn btn-xs"
+                    onClick={() =>
+                      onPlaySoloAudio({
+                        mediaUrl: embedInspectVideo.embedUrl,
+                        title: `YouTube · ${embedInspectVideo.title}`,
+                      })
+                    }
+                    title="Reproducir solo el audio en segundo plano sin cambiar la pantalla de proyección"
+                  >
+                    ♫ Solo audio
+                  </button>
+                )}
                 <button
                   className="btn btn-xs"
                   onClick={() => onAddYouTubeToPlaylist(embedInspectVideo)}
@@ -412,6 +428,20 @@ export const YouTubeView: React.FC<Props> = ({
                       >
                         ▶ Proyectar
                       </button>
+                      {onPlaySoloAudio && (
+                        <button
+                          className="btn btn-xs"
+                          onClick={() =>
+                            onPlaySoloAudio({
+                              mediaUrl: video.embedUrl,
+                              title: `YouTube · ${video.title}`,
+                            })
+                          }
+                          title="Reproducir solo el audio en el canal Solo Audio sin cambiar lo proyectado"
+                        >
+                          ♫ Solo audio
+                        </button>
+                      )}
                       <button
                         className="btn btn-xs"
                         onClick={() => onAddYouTubeToPlaylist(video)}
@@ -517,6 +547,20 @@ export const YouTubeView: React.FC<Props> = ({
                           >
                             ▶
                           </button>
+                          {onPlaySoloAudio && (
+                            <button
+                              className="btn btn-xs"
+                              onClick={() =>
+                                onPlaySoloAudio({
+                                  mediaUrl: video.embedUrl,
+                                  title: `YouTube · ${video.title}`,
+                                })
+                              }
+                              title="Solo audio (sin cambiar proyección)"
+                            >
+                              ♫ Solo audio
+                            </button>
+                          )}
                           <button
                             className="btn btn-xs"
                             onClick={() => onAddYouTubeToPlaylist(video)}

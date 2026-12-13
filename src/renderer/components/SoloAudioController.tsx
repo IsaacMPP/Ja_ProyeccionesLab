@@ -1,21 +1,74 @@
 // =============================================================================
-// JA PROYECCIONES LAB — Single Global Solo Audio / BGM HTML5 Controller
-// Plays local MP3/WAV or audio track of local MP4/hymns without altering visual
+// JA PROYECCIONES LAB — Single Global Solo Audio / BGM Controller
+// Plays local MP3/WAV/MP4 audio tracks AND official YouTube embeds in Solo Audio
+// mode (with play/pause/stop/seek/loop/volume/ducking) without altering visual outputs!
 // =============================================================================
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import type { LiveState } from '../../shared/types';
+import {
+  ControlledYouTubeEmbed,
+  type PreviewYouTubeCommand,
+} from '../../projection/SceneRenderer';
 
 interface Props {
   liveState: LiveState;
   audioOutputDeviceId: string;
 }
 
+function extractYouTubeEmbedInfo(mediaUrl: string | null): { videoId: string; embedUrl: string } | null {
+  if (!mediaUrl) return null;
+  if (mediaUrl.startsWith('youtube:')) {
+    const id = mediaUrl.slice('youtube:'.length).trim();
+    if (/^[A-Za-z0-9_-]{11}$/.test(id)) {
+      return {
+        videoId: id,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1`,
+      };
+    }
+  }
+  const embedMatch = mediaUrl.match(
+    /^https?:\/\/(?:www\.)?(?:youtube-nocookie\.com|youtube\.com)\/embed\/([A-Za-z0-9_-]{11})/i
+  );
+  if (embedMatch) {
+    const id = embedMatch[1];
+    return {
+      videoId: id,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1`,
+    };
+  }
+  const watchMatch = mediaUrl.match(
+    /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/watch\?.*v=|youtu\.be\/)([A-Za-z0-9_-]{11})/i
+  );
+  if (watchMatch) {
+    const id = watchMatch[1];
+    return {
+      videoId: id,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1`,
+    };
+  }
+  return null;
+}
+
 export const SoloAudioController: React.FC<Props> = ({ liveState, audioOutputDeviceId }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastSeqRef = useRef<number>(0);
   const lastUrlRef = useRef<string | null>(null);
+  const lastYtReportRef = useRef<number>(0);
   const channel = liveState.soloAudioChannel;
+
+  const ytInfo = useMemo(() => extractYouTubeEmbedInfo(channel.mediaUrl), [channel.mediaUrl]);
+  const isYouTube = Boolean(ytInfo);
+
+  const duckFactor = liveState.bgmDuckingActive
+    ? liveState.bgmDuckPolicy === 'pause'
+      ? 0
+      : liveState.bgmDuckPolicy === 'duck'
+      ? 0.25
+      : 1
+    : 1;
+  const effectiveVolume = Math.max(0, Math.min(1, channel.volume * liveState.masterVolume * duckFactor));
+  const effectiveMuted = channel.muted || (liveState.bgmDuckingActive && liveState.bgmDuckPolicy === 'pause');
 
   // Apply output audio device (setSinkId) when supported
   useEffect(() => {
@@ -27,18 +80,11 @@ export const SoloAudioController: React.FC<Props> = ({ liveState, audioOutputDev
     });
   }, [audioOutputDeviceId]);
 
-  // Apply volume, ducking, mute, loop
+  // Apply volume, ducking, mute, loop for local HTML5 media
   useEffect(() => {
     const el = audioRef.current;
-    if (!el) return;
-    const duckFactor = liveState.bgmDuckingActive
-      ? liveState.bgmDuckPolicy === 'pause'
-        ? 0
-        : liveState.bgmDuckPolicy === 'duck'
-        ? 0.25
-        : 1
-      : 1;
-    el.volume = Math.max(0, Math.min(1, channel.volume * liveState.masterVolume * duckFactor));
+    if (!el || isYouTube) return;
+    el.volume = effectiveVolume;
     el.muted = channel.muted;
     el.loop = channel.loop;
     if (liveState.bgmDuckingActive && liveState.bgmDuckPolicy === 'pause' && !el.paused) {
@@ -47,21 +93,21 @@ export const SoloAudioController: React.FC<Props> = ({ liveState, audioOutputDev
       el.play().catch(() => {});
     }
   }, [
-    channel.volume,
+    isYouTube,
+    effectiveVolume,
     channel.muted,
     channel.loop,
     channel.playing,
-    liveState.masterVolume,
     liveState.bgmDuckingActive,
     liveState.bgmDuckPolicy,
   ]);
 
-  // React to source URL & transport commands
+  // React to source URL & transport commands for local HTML5 media
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
 
-    if (!channel.mediaUrl) {
+    if (!channel.mediaUrl || isYouTube) {
       if (lastUrlRef.current !== null) {
         el.pause();
         el.removeAttribute('src');
@@ -96,9 +142,9 @@ export const SoloAudioController: React.FC<Props> = ({ liveState, audioOutputDev
         el.currentTime = Math.max(0, channel.seekTarget);
       }
     }
-  }, [channel.mediaUrl, channel.playing, channel.commandSeq, channel.lastCommand, channel.seekTarget]);
+  }, [isYouTube, channel.mediaUrl, channel.playing, channel.commandSeq, channel.lastCommand, channel.seekTarget]);
 
-  // Report playback time back to main state
+  // Report local HTML5 playback time back to main state
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
@@ -135,6 +181,58 @@ export const SoloAudioController: React.FC<Props> = ({ liveState, audioOutputDev
     };
   }, []);
 
-  // Hidden <video> element works cleanly for both MP3/WAV and MP4 audio-track playback in Chromium!
-  return <video ref={audioRef as React.RefObject<HTMLVideoElement>} style={{ display: 'none' }} playsInline />;
+  const ytCommand: PreviewYouTubeCommand | null = isYouTube
+    ? {
+        seq: channel.commandSeq,
+        action: channel.lastCommand ?? (channel.playing ? 'play' : 'pause'),
+        value: channel.seekTarget,
+      }
+    : null;
+
+  return (
+    <>
+      <video ref={audioRef as React.RefObject<HTMLVideoElement>} style={{ display: 'none' }} playsInline />
+      {ytInfo && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            left: -9999,
+            bottom: 0,
+            width: 240,
+            height: 135,
+            opacity: 0.01,
+            pointerEvents: 'none',
+            overflow: 'hidden',
+          }}
+        >
+          <ControlledYouTubeEmbed
+            key={`solo-yt-${ytInfo.videoId}`}
+            videoId={ytInfo.videoId}
+            embedUrl={ytInfo.embedUrl}
+            title={channel.title || 'YouTube Solo Audio'}
+            isPublicOutput={true}
+            muted={effectiveMuted}
+            volume={effectiveVolume}
+            loop={channel.loop}
+            autoPlay={channel.playing}
+            command={ytCommand}
+            onProgress={(data) => {
+              const now = Date.now();
+              if (!data.ended && now - lastYtReportRef.current < 300) return;
+              lastYtReportRef.current = now;
+              window.jaProyecciones.reportSoloAudioProgress({
+                currentTime: data.currentTime,
+                duration: data.duration,
+                playing: data.playing,
+              });
+              if (data.ended && !channel.loop) {
+                void window.jaProyecciones.controlSoloAudio({ action: 'pause' });
+              }
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
 };

@@ -54,11 +54,11 @@ const LazyVideoThumb: React.FC<{ src: string; usePoster?: boolean }> = ({ src, u
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
-        if (entry?.isIntersecting) {
-          setVisible(true);
+        if (entry) {
+          setVisible(entry.isIntersecting);
         }
       },
-      { rootMargin: '140px' }
+      { rootMargin: '180px' }
     );
     observer.observe(el);
     return () => observer.disconnect();

@@ -13,7 +13,7 @@ export interface PreviewYouTubeCommand {
  * Bidirectional Official YouTube Embed Controller via YouTube IFrame postMessage API (enablejsapi=1).
  * Works cleanly under strict CSP (script-src 'self') and never reloads the iframe on mute/play/seek!
  */
-const ControlledYouTubeEmbed: React.FC<{
+export const ControlledYouTubeEmbed: React.FC<{
   videoId: string;
   embedUrl: string;
   title: string;
@@ -24,6 +24,9 @@ const ControlledYouTubeEmbed: React.FC<{
   autoPlay: boolean;
   command?: PreviewYouTubeCommand | null;
   initialSeekSeconds?: number;
+  /** Optional live clock target for gentle drift sync on muted supervisor mirrors */
+  syncTimeSeconds?: number;
+  disablePointer?: boolean;
   onProgress?: (data: {
     currentTime: number;
     duration: number;
@@ -41,12 +44,15 @@ const ControlledYouTubeEmbed: React.FC<{
   autoPlay,
   command,
   initialSeekSeconds = 0,
+  syncTimeSeconds,
+  disablePointer = false,
   onProgress,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const initialMutedRef = useRef(muted);
   const initialAutoPlayRef = useRef(autoPlay);
   const readyRef = useRef(false);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
   const lastCmdSeqRef = useRef(-1);
   const pendingCmdRef = useRef<PreviewYouTubeCommand | null>(null);
   const stateRef = useRef({ currentTime: 0, duration: 0, playing: autoPlay });
@@ -54,6 +60,7 @@ const ControlledYouTubeEmbed: React.FC<{
   const mutedRef = useRef(muted);
   const volumeRef = useRef(volume);
   const onProgressRef = useRef(onProgress);
+  const handshakeTimerRef = useRef<number | null>(null);
 
   loopRef.current = loop;
   mutedRef.current = muted;
@@ -131,6 +138,7 @@ const ControlledYouTubeEmbed: React.FC<{
 
   useEffect(() => {
     readyRef.current = false;
+    setIframeLoaded(false);
     lastCmdSeqRef.current = command?.seq ?? -1;
     pendingCmdRef.current = null;
     stateRef.current = { currentTime: 0, duration: 0, playing: initialAutoPlayRef.current };
@@ -153,6 +161,11 @@ const ControlledYouTubeEmbed: React.FC<{
       if (eventName === 'onReady' || eventName === 'initialDelivery') {
         if (!readyRef.current) {
           readyRef.current = true;
+          setIframeLoaded(true);
+          if (handshakeTimerRef.current !== null) {
+            window.clearInterval(handshakeTimerRef.current);
+            handshakeTimerRef.current = null;
+          }
           sendCommand('setVolume', [Math.round(Math.max(0, Math.min(1, volumeRef.current)) * 100)]);
           if (mutedRef.current) sendCommand('mute');
           else sendCommand('unMute');
@@ -216,7 +229,13 @@ const ControlledYouTubeEmbed: React.FC<{
     };
 
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (handshakeTimerRef.current !== null) {
+        window.clearInterval(handshakeTimerRef.current);
+        handshakeTimerRef.current = null;
+      }
+    };
   }, [videoId]);
 
   // Sync mute & volume without reloading iframe
@@ -240,25 +259,61 @@ const ControlledYouTubeEmbed: React.FC<{
     applyCommand(command);
   }, [command?.seq, command?.action, command?.value]);
 
+  // Gentle drift correction for muted supervisor Program mirrors (avoids re-buffering on tiny jitter)
+  useEffect(() => {
+    if (!readyRef.current || typeof syncTimeSeconds !== 'number' || !Number.isFinite(syncTimeSeconds)) {
+      return;
+    }
+    const drift = Math.abs(stateRef.current.currentTime - syncTimeSeconds);
+    if (drift > 2.5) {
+      sendCommand('seekTo', [Math.max(0, syncTimeSeconds), true]);
+      stateRef.current.currentTime = syncTimeSeconds;
+    }
+  }, [syncTimeSeconds]);
+
   const handleIframeLoad = () => {
+    setIframeLoaded(true);
     const handshake = () => {
       postToPlayer({ event: 'listening', id: 1, channel: 'widget' });
       sendCommand('addEventListener', ['onStateChange']);
     };
     handshake();
-    window.setTimeout(() => {
-      if (!readyRef.current) handshake();
-    }, 350);
-    window.setTimeout(() => {
-      if (!readyRef.current) handshake();
-    }, 1000);
-    window.setTimeout(() => {
-      if (!readyRef.current) handshake();
-    }, 2000);
+    if (handshakeTimerRef.current !== null) {
+      window.clearInterval(handshakeTimerRef.current);
+    }
+    let attempts = 0;
+    handshakeTimerRef.current = window.setInterval(() => {
+      attempts++;
+      if (readyRef.current || attempts >= 16) {
+        if (handshakeTimerRef.current !== null) {
+          window.clearInterval(handshakeTimerRef.current);
+          handshakeTimerRef.current = null;
+        }
+        return;
+      }
+      handshake();
+    }, 180);
   };
 
+  const thumbUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
   return (
-    <div style={{ width: '100%', height: '100%', background: '#000', position: 'relative' }}>
+    <div style={{ width: '100%', height: '100%', background: '#000', position: 'relative', overflow: 'hidden' }}>
+      {!iframeLoaded && (
+        <img
+          src={thumbUrl}
+          alt={title}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: 0.72,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
       <iframe
         key={videoId}
         ref={iframeRef}
@@ -269,11 +324,13 @@ const ControlledYouTubeEmbed: React.FC<{
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         allowFullScreen
         style={{
+          position: 'relative',
+          zIndex: 1,
           width: '100%',
           height: '100%',
           border: 'none',
           display: 'block',
-          pointerEvents: isPublicOutput ? 'none' : 'auto',
+          pointerEvents: isPublicOutput || disablePointer ? 'none' : 'auto',
         }}
       />
     </div>
@@ -396,6 +453,8 @@ interface SceneRendererProps {
   identifyLabel?: string | null;
   /** True ONLY in real public output windows; false in Preview & Supervisor mirror */
   isPublicOutput?: boolean;
+  /** True when the inspected output's real public projection window is currently open */
+  programOutputVisible?: boolean;
   /** True for private Preview monitor so user can play/seek/listen locally without touching Program (T03) */
   isPrivatePreview?: boolean;
   previewLocalMuted?: boolean;
@@ -456,6 +515,7 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
   textCleared = false,
   idleBackgroundUrl = null,
   isPublicOutput = false,
+  programOutputVisible = false,
   isPrivatePreview = false,
   previewLocalMuted = true,
   previewVideoRef,
@@ -709,9 +769,9 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     }
 
     // YouTube Visible Embed (Section 10.1, T20)
-    // - Public output runs ControlledYouTubeEmbed synced with PlaybackSession (play/pause/stop/seek/mute/loop from console!)
-    // - Private Preview can play/pause/seek/listen locally via ControlledYouTubeEmbed without touching Program!
-    // - Program supervisor mirror shows thumbnail + live status badge so audio never echoes twice!
+    // - Public output runs ControlledYouTubeEmbed with full audio & reports authoritative clock
+    // - Private Preview loads live ControlledYouTubeEmbed immediately (muted by default unless 🎧 enabled)
+    // - Program supervisor mirror shows LIVE muted ControlledYouTubeEmbed synced with session (zero echo!)
     if (scene.type === 'youtube' && scene.youtube) {
       if (isPublicOutput) {
         const ytSessionCmd: PreviewYouTubeCommand | null = session
@@ -749,7 +809,7 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
         );
       }
 
-      if (isPrivatePreview && previewYouTubeActive) {
+      if (isPrivatePreview) {
         return (
           <ControlledYouTubeEmbed
             key={`prev-${scene.youtube.videoId}`}
@@ -760,9 +820,12 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
             muted={previewLocalMuted}
             volume={0.75}
             loop={false}
-            autoPlay={true}
+            autoPlay={previewYouTubeActive}
             command={previewYouTubeCommand}
             onProgress={(data) => {
+              if (data.playing && !previewYouTubeActive && onActivatePreviewYouTube) {
+                onActivatePreviewYouTube();
+              }
               onPreviewTimeUpdate?.({
                 currentTime: data.currentTime,
                 duration: data.duration,
@@ -773,73 +836,41 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
         );
       }
 
-      const thumbUrl = `https://i.ytimg.com/vi/${scene.youtube.videoId}/hqdefault.jpg`;
+      // Program Supervisor Mirror: live video synced to session, ALWAYS muted so audio never echoes!
+      const ytMirrorCmd: PreviewYouTubeCommand | null = session
+        ? {
+            seq: session.commandSeq,
+            action: session.lastCommand ?? (session.playing ? 'play' : 'pause'),
+            value: session.seekTarget,
+          }
+        : null;
       return (
-        <div
-          onClick={() => {
-            if (isPrivatePreview && onActivatePreviewYouTube) {
-              onActivatePreviewYouTube();
+        <ControlledYouTubeEmbed
+          key={`prog-${scene.youtube.videoId}`}
+          videoId={scene.youtube.videoId}
+          embedUrl={scene.youtube.embedUrl}
+          title={scene.youtube.title}
+          isPublicOutput={false}
+          disablePointer={true}
+          muted={true}
+          volume={0}
+          loop={outputLoop}
+          autoPlay={session ? session.playing : false}
+          command={ytMirrorCmd}
+          initialSeekSeconds={session?.currentTime ?? 0}
+          syncTimeSeconds={programOutputVisible ? session?.currentTime : undefined}
+          onProgress={(data) => {
+            if (!programOutputVisible && session && onSessionProgress) {
+              onSessionProgress({
+                sessionId: session.id,
+                currentTime: data.currentTime,
+                duration: data.duration,
+                playing: data.playing,
+                ended: data.ended,
+              });
             }
           }}
-          style={{
-            width: '100%',
-            height: '100%',
-            background: '#050D1A',
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden',
-            cursor: isPrivatePreview ? 'pointer' : 'inherit',
-          }}
-        >
-          <img
-            src={thumbUrl}
-            alt={scene.youtube.title}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.78 }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: 'linear-gradient(180deg, rgba(7,27,53,0.35), rgba(7,27,53,0.78))',
-              padding: '6%',
-              textAlign: 'center',
-              color: '#F5F7FA',
-            }}
-          >
-            <div
-              style={{
-                background: '#FF0000',
-                color: '#FFFFFF',
-                padding: '3px 10px',
-                borderRadius: 99,
-                fontSize: 'clamp(9px, 2.2cqw, 14px)',
-                fontWeight: 700,
-                marginBottom: 6,
-              }}
-            >
-              {isPrivatePreview
-                ? '▶ Reproducir YouTube en Previa'
-                : session?.playing
-                ? '▶ YouTube En Vivo'
-                : '⏸ YouTube Pausado'}
-            </div>
-            <div
-              style={{
-                fontSize: 'clamp(10px, 2.6cqw, 18px)',
-                fontWeight: 700,
-                textShadow: '0 2px 6px rgba(0,0,0,0.85)',
-              }}
-            >
-              {scene.youtube.title}
-            </div>
-          </div>
-        </div>
+        />
       );
     }
 

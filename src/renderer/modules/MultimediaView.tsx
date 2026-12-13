@@ -4,7 +4,7 @@
 // filtros excluyentes (Todos/Videos/Imágenes/Audio), Tarjetas/Lista y favoritos
 // =============================================================================
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset, HymnalMediaItem, ScenePayload, Settings } from '../../shared/types';
 import { buildAssetMediaUrl, buildSceneFromAsset } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
@@ -48,6 +48,65 @@ function isTranscodedVideoAsset(asset: Asset): boolean {
   const p = asset.managedPath || asset.externalPath || asset.relativePath || '';
   return TRANSCODED_VIDEO_PATH_RE.test(p);
 }
+
+/**
+ * Lazy-mounted video thumbnail that only allocates a Chromium video decoder while visible
+ * and frees it when scrolled out of view — prevents slow video loading on older laptops/USB drives!
+ */
+const LazyMediaVideoThumb: React.FC<{ src: string; alt: string; usePoster: boolean }> = ({
+  src,
+  alt,
+  usePoster,
+}) => {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setVisible(entry.isIntersecting);
+      },
+      { rootMargin: '180px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [src]);
+
+  return (
+    <div
+      ref={hostRef}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'linear-gradient(135deg, #06152B 0%, #0C2344 100%)',
+      }}
+    >
+      {visible ? (
+        usePoster ? (
+          <img
+            src={`${src}?poster=1`}
+            alt={alt}
+            loading="lazy"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <video src={src} preload="metadata" muted playsInline />
+        )
+      ) : (
+        <span style={{ fontSize: 22, color: 'rgba(255, 209, 0, 0.45)' }}>▶</span>
+      )}
+    </div>
+  );
+};
 
 function getFolderLabel(p: string): string {
   const clean = p.replace(/[\\/]+$/, '');
@@ -418,11 +477,11 @@ export const MultimediaView: React.FC<Props> = ({
                     {asset.mediaType === 'image' ? (
                       <img src={mediaUrl} alt={asset.displayName} loading="lazy" />
                     ) : asset.mediaType === 'video' ? (
-                      isTranscodedVideoAsset(asset) ? (
-                        <img src={`${mediaUrl}?poster=1`} alt={asset.displayName} loading="lazy" />
-                      ) : (
-                        <video src={mediaUrl} preload="metadata" muted playsInline />
-                      )
+                      <LazyMediaVideoThumb
+                        src={mediaUrl}
+                        alt={asset.displayName}
+                        usePoster={isTranscodedVideoAsset(asset)}
+                      />
                     ) : (
                       <div style={{ fontSize: 28, color: 'var(--accent-gold)' }}>♫</div>
                     )}

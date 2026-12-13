@@ -230,7 +230,22 @@ function createMediaStreamResponse(filePath: string, mimeType: string, request: 
 
   const stat = fs.statSync(filePath);
   const total = stat.size;
+
+  if (request.method === 'HEAD') {
+    return new Response(null, {
+      status: 200,
+      headers: {
+        ...corsHeaders,
+        'Content-Type': mimeType,
+        'Content-Length': String(total),
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
   const rangeHeader = request.headers.get('range');
+  const STREAM_CHUNK_SIZE = 512 * 1024; // 512 KB chunks: faster streaming on USB drives & older HDDs
 
   if (rangeHeader) {
     const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
@@ -243,7 +258,8 @@ function createMediaStreamResponse(filePath: string, mimeType: string, request: 
           headers: { ...corsHeaders, 'Content-Range': `bytes */${total}` },
         });
       }
-      const stream = fs.createReadStream(filePath, { start, end });
+      const stream = fs.createReadStream(filePath, { start, end, highWaterMark: STREAM_CHUNK_SIZE });
+      request.signal?.addEventListener('abort', () => stream.destroy(), { once: true });
       return new Response(Readable.toWeb(stream) as ReadableStream, {
         status: 206,
         headers: {
@@ -258,7 +274,9 @@ function createMediaStreamResponse(filePath: string, mimeType: string, request: 
     }
   }
 
-  return new Response(Readable.toWeb(fs.createReadStream(filePath)) as ReadableStream, {
+  const fullStream = fs.createReadStream(filePath, { highWaterMark: STREAM_CHUNK_SIZE });
+  request.signal?.addEventListener('abort', () => fullStream.destroy(), { once: true });
+  return new Response(Readable.toWeb(fullStream) as ReadableStream, {
     status: 200,
     headers: {
       ...corsHeaders,
@@ -691,11 +709,13 @@ function executePlaylistEntry(playlist: Playlist, entry: PlaylistEntry, publishN
   if (entry.audioOnly || entry.kind === 'audio') {
     const mediaUrl =
       entry.mediaUrl ||
-      (entry.hymnalItemId
-        ? `ja-media://hymnal-item/${encodeURIComponent(entry.hymnalItemId)}`
-        : entry.assetId
-          ? `ja-media://asset/${encodeURIComponent(entry.assetId)}`
-          : null);
+      (entry.kind === 'youtube' && entry.youtubeId
+        ? `https://www.youtube-nocookie.com/embed/${entry.youtubeId}?rel=0&modestbranding=1`
+        : entry.hymnalItemId
+          ? `ja-media://hymnal-item/${encodeURIComponent(entry.hymnalItemId)}`
+          : entry.assetId
+            ? `ja-media://asset/${encodeURIComponent(entry.assetId)}`
+            : null);
     router.updatePlaylistRuntime({
       activePlaylistId: playlist.id,
       activeEntryId: entry.id,
@@ -2136,6 +2156,14 @@ app.whenReady().then(async () => {
       callback({ requestHeaders: details.requestHeaders });
     }
   );
+
+  // Pre-warm TLS connections to YouTube so embeds load faster on cold startup & slower PCs
+  try {
+    session.defaultSession.preconnect({ url: 'https://www.youtube-nocookie.com', numSockets: 2 });
+    session.defaultSession.preconnect({ url: 'https://i.ytimg.com', numSockets: 2 });
+  } catch {
+    // ignore if offline
+  }
 
   registerMediaProtocol();
   registerIpcHandlers();

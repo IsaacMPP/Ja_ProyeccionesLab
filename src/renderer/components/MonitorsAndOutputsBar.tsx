@@ -139,10 +139,9 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
     if (isPreviewYouTube) {
       if (!previewYouTubeActive) {
         setPreviewYouTubeActive(true);
-        setPreviewProgress((p) => ({ ...p, playing: true }));
-        return;
       }
       sendPreviewYouTubeCmd(previewProgress.playing ? 'pause' : 'play');
+      setPreviewProgress((p) => ({ ...p, playing: !p.playing }));
       return;
     }
     const el = previewVideoRef.current;
@@ -153,9 +152,7 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
 
   const stopPreviewPlayback = () => {
     if (isPreviewYouTube) {
-      if (previewYouTubeActive) {
-        sendPreviewYouTubeCmd('stop');
-      }
+      sendPreviewYouTubeCmd('stop');
       setPreviewProgress((p) => ({ ...p, currentTime: 0, playing: false }));
       return;
     }
@@ -684,10 +681,16 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                   logoUrl={logoUrl}
                   idleBackgroundUrl={idleBackgroundUrl}
                   isPublicOutput={false}
+                  programOutputVisible={Boolean(inspectedOutput?.visible)}
                   isPrivatePreview={false}
                   transitionMs={inspectedOutput?.transitionMs ?? liveState.transitionMs}
                   session={inspectedSession}
                   outputLoop={inspectedOutput?.loop}
+                  onSessionProgress={(data) => {
+                    if (inspectedOutput && !inspectedOutput.visible) {
+                      window.jaProyecciones.reportOutputProgress(inspectedOutput.id, data);
+                    }
+                  }}
                 />
 
                 <div className="monitor-overlay-bar" onClick={(e) => e.stopPropagation()}>
@@ -964,6 +967,7 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                 logoUrl={logoUrl}
                 idleBackgroundUrl={idleBackgroundUrl}
                 isPublicOutput={false}
+                programOutputVisible={Boolean(inspectedOutput?.visible)}
                 isPrivatePreview={false}
                 session={inspectedSession}
               />

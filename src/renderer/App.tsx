@@ -1081,6 +1081,14 @@ export const App: React.FC = () => {
               }}
               onPrepareScene={handlePrepareScene}
               onPublishScene={handlePublishScene}
+              onPlaySoloAudio={({ mediaUrl, title }) => {
+                void window.jaProyecciones.controlSoloAudio({
+                  action: 'load',
+                  mediaUrl,
+                  title,
+                });
+                notify(`Solo audio (YouTube): ${title}`);
+              }}
               onAddYouTubeToPlaylist={(entry) =>
                 void appendToActivePlaylist({
                   id: `pe-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
