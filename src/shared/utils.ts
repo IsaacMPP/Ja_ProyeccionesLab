@@ -75,16 +75,16 @@ export function detectMediaTypeFromExtension(extWithDot: string): {
         playbackCompatible: true,
         compatibilityNote: 'Contenedor MOV: depende del códec interno (H.264/AAC recomendado).',
       };
-    case '.mkv':
     case '.avi':
+    case '.mkv':
     case '.wmv':
     case '.mpeg':
     case '.mpg':
+    case '.flv':
       return {
         mediaType: 'video',
         mimeType: 'video/mp4',
-        playbackCompatible: false,
-        compatibilityNote: `Formato ${ext.toUpperCase()} catalogado; requiere verificación o conversión a copia MP4 H.264/AAC.`,
+        playbackCompatible: true,
       };
     case '.mp3':
       return { mediaType: 'audio', mimeType: 'audio/mpeg', playbackCompatible: true };
@@ -183,6 +183,7 @@ export function createDefaultSettings(managedMediaRoot = ''): Settings {
     bgmFadeMs: 400,
     hymnEndBehavior: 'hold-last-frame',
     defaultLogoAssetId: 'logos.ja',
+    defaultIdleBackgroundAssetId: null,
     shortcuts: { ...DEFAULT_SHORTCUTS },
     theme: 'dark',
     lastOpenedProgramId: null,

@@ -1,0 +1,307 @@
+// =============================================================================
+// JA PROYECCIONES LAB — Native Bundled Video Compatibility Engine (.avi, .mkv, .wmv, .mpg)
+// Uses bundled ffmpeg-static (zero external install required) to:
+// 1) Serve instant cached JPEG poster frames (`?poster=1`) for thumbnail grids (~50ms)
+// 2) Transparently convert AVI/MKV/WMV/MPEG into faststart H.264/AAC MP4 cached by
+//    (realPath, size, mtimeMs) so playback & seeking work 100% natively in Electron!
+// =============================================================================
+
+import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const TRANSCODABLE_VIDEO_EXTS = new Set([
+  '.avi',
+  '.mkv',
+  '.wmv',
+  '.mpeg',
+  '.mpg',
+  '.flv',
+  '.vob',
+]);
+
+export function needsVideoTranscode(filePath: string): boolean {
+  const ext = path.extname(filePath).toLowerCase();
+  return TRANSCODABLE_VIDEO_EXTS.has(ext);
+}
+
+/**
+ * Resolves the bundled static FFmpeg binary across dev, Windows portable/NSIS, and macOS .app.
+ */
+export function resolveBundledFfmpegPath(): string | null {
+  const exeName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+
+  const candidates: string[] = [];
+  if (resourcesPath) {
+    candidates.push(path.join(resourcesPath, 'ffmpeg', exeName));
+    candidates.push(
+      path.join(resourcesPath, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static', exeName)
+    );
+  }
+  candidates.push(path.resolve('node_modules', 'ffmpeg-static', exeName));
+  candidates.push(path.join(__dirname, '..', 'node_modules', 'ffmpeg-static', exeName));
+
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+        return c;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
+function buildFileCacheKey(filePath: string): string {
+  const resolved = path.resolve(filePath);
+  const stat = fs.statSync(resolved);
+  return crypto
+    .createHash('sha1')
+    .update(`${resolved.toLowerCase()}|${stat.size}|${Math.round(stat.mtimeMs)}`)
+    .digest('hex')
+    .slice(0, 20);
+}
+
+function runFfmpeg(
+  ffmpegPath: string,
+  args: string[],
+  timeoutMs: number
+): Promise<{ ok: boolean; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      ffmpegPath,
+      args,
+      { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, windowsHide: true },
+      (err, _stdout, stderr) => {
+        resolve({
+          ok: !err,
+          stderr: String(stderr ?? (err ? err.message : '')),
+        });
+      }
+    );
+  });
+}
+
+const inFlightVideos = new Map<string, Promise<string>>();
+const inFlightThumbs = new Map<string, Promise<string | null>>();
+
+// Bounded thumbnail queue so scrolling a large folder of AVI files never spawns 50 FFmpeg processes
+let activeThumbWorkers = 0;
+const MAX_THUMB_WORKERS = 3;
+const thumbQueue: Array<() => void> = [];
+
+function runWithThumbSlot<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeThumbWorkers++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeThumbWorkers--;
+          const next = thumbQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeThumbWorkers < MAX_THUMB_WORKERS) start();
+    else thumbQueue.push(start);
+  });
+}
+
+/**
+ * Extracts and caches a fast 480px JPEG poster frame for AVI/MKV/WMV video cards (~50ms).
+ */
+export async function getCachedVideoPosterPath(
+  sourceFilePath: string,
+  cacheRootDir: string
+): Promise<string | null> {
+  const ffmpeg = resolveBundledFfmpegPath();
+  if (!ffmpeg) return null;
+
+  let key: string;
+  try {
+    key = buildFileCacheKey(sourceFilePath);
+  } catch {
+    return null;
+  }
+
+  const thumbsDir = path.join(cacheRootDir, 'video-compat-cache', 'thumbs');
+  const outPath = path.join(thumbsDir, `${key}.jpg`);
+  if (fs.existsSync(outPath) && fs.statSync(outPath).size > 200) {
+    return outPath;
+  }
+
+  const existing = inFlightThumbs.get(key);
+  if (existing) return existing;
+
+  const job = runWithThumbSlot(async () => {
+    try {
+      fs.mkdirSync(thumbsDir, { recursive: true });
+      const tmpPath = `${outPath}.tmp.jpg`;
+      // Try seeking 1.5s in (avoids pure black opening frame), fallback to 0s for very short clips
+      let res = await runFfmpeg(
+        ffmpeg,
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-ss',
+          '00:00:01.5',
+          '-i',
+          sourceFilePath,
+          '-vframes',
+          '1',
+          '-vf',
+          'scale=480:-2',
+          '-q:v',
+          '4',
+          tmpPath,
+        ],
+        20_000
+      );
+      if (!res.ok || !fs.existsSync(tmpPath) || fs.statSync(tmpPath).size < 200) {
+        res = await runFfmpeg(
+          ffmpeg,
+          [
+            '-y',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-i',
+            sourceFilePath,
+            '-vframes',
+            '1',
+            '-vf',
+            'scale=480:-2',
+            '-q:v',
+            '4',
+            tmpPath,
+          ],
+          20_000
+        );
+      }
+      if (res.ok && fs.existsSync(tmpPath) && fs.statSync(tmpPath).size > 200) {
+        fs.renameSync(tmpPath, outPath);
+        return outPath;
+      }
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
+      return null;
+    } finally {
+      inFlightThumbs.delete(key);
+    }
+  });
+
+  inFlightThumbs.set(key, job);
+  return job;
+}
+
+/**
+ * Ensures an AVI/MKV/WMV/MPEG video has a Chromium-ready faststart H.264+AAC MP4 copy in local cache.
+ * Deduplicates concurrent requests (e.g., Preview + Program + Range probes) so FFmpeg runs once.
+ */
+export async function ensureCompatibleMp4Path(opts: {
+  sourceFilePath: string;
+  cacheRootDir: string;
+  onStatus?: (active: boolean, detail: string) => void;
+}): Promise<string> {
+  const { sourceFilePath, cacheRootDir, onStatus } = opts;
+  if (!needsVideoTranscode(sourceFilePath)) {
+    return sourceFilePath;
+  }
+
+  const ffmpeg = resolveBundledFfmpegPath();
+  if (!ffmpeg) {
+    throw new Error(
+      'Motor interno FFmpeg no disponible para decodificar este video AVI.'
+    );
+  }
+
+  const key = buildFileCacheKey(sourceFilePath);
+  const cacheDir = path.join(cacheRootDir, 'video-compat-cache');
+  const outPath = path.join(cacheDir, `${key}.mp4`);
+
+  if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1024) {
+    return outPath;
+  }
+
+  const existing = inFlightVideos.get(key);
+  if (existing) return existing;
+
+  const baseName = path.basename(sourceFilePath);
+  const job = (async () => {
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const tmpPath = path.join(cacheDir, `${key}.tmp.mp4`);
+    onStatus?.(true, `Preparando video nativo «${baseName}» (se guarda en caché)...`);
+    try {
+      // Fast, universally Chromium-compatible H.264 (yuv420p) + AAC stereo + faststart
+      // Handles AVI without audio via optional audio mapping (-map 0:a:0?)
+      const res = await runFfmpeg(
+        ffmpeg,
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-i',
+          sourceFilePath,
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-crf',
+          '20',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '192k',
+          '-ac',
+          '2',
+          '-movflags',
+          '+faststart',
+          tmpPath,
+        ],
+        10 * 60 * 1000
+      );
+
+      if (!res.ok || !fs.existsSync(tmpPath) || fs.statSync(tmpPath).size < 1024) {
+        try {
+          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore
+        }
+        throw new Error(
+          `No se pudo convertir el video «${baseName}»: ${res.stderr.trim() || 'error de códec'}`
+        );
+      }
+
+      if (fs.existsSync(outPath)) {
+        try {
+          fs.unlinkSync(outPath);
+        } catch {
+          // ignore
+        }
+      }
+      fs.renameSync(tmpPath, outPath);
+      return outPath;
+    } finally {
+      onStatus?.(false, '');
+      inFlightVideos.delete(key);
+    }
+  })();
+
+  inFlightVideos.set(key, job);
+  return job;
+}

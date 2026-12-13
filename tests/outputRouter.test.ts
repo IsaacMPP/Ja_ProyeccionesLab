@@ -297,4 +297,57 @@ describe('OutputRouter — Multipantalla y aislamiento Preview/Program', () => {
     router.stepLivePdfPage(principal.id, 'next');
     expect(router.getState().outputs.find((o) => o.id === principal.id)!.scene?.pdfPage?.pageNumber).toBe(1);
   });
+
+  it('T29: preserves live video session when output visibility toggles off/on and transitions to idle background on video end', () => {
+    const router = new OutputRouter({
+      displays: DISPLAYS_3,
+      defaultIdleBackgroundAssetId: 'bg-iglesia-1',
+      hymnEndBehavior: 'idle-background',
+    });
+    const principal = router.getState().outputs.find((o) => o.role === 'principal')!;
+    expect(principal.idleBackgroundAssetId).toBe('bg-iglesia-1');
+
+    const videoScene: ScenePayload = {
+      id: 'vid-avi-1',
+      label: 'Video AVI prueba',
+      type: 'asset-video',
+      assetId: 'asset-avi-1',
+      mediaUrl: 'ja-media://asset/asset-avi-1',
+      aspectFit: 'contain',
+    };
+
+    router.publishToOutputs({ scene: videoScene, targetOutputIds: [principal.id] });
+    const startedOut = router.getState().outputs.find((o) => o.id === principal.id)!;
+    const sessId = startedOut.sessionId!;
+    expect(sessId).toBeTruthy();
+
+    // Closing/hiding output window (set-visible: false) must NOT stop playback or clear scene!
+    router.setOutputAction(principal.id, { type: 'set-visible', visible: false });
+    const hiddenOut = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(hiddenOut.visible).toBe(false);
+    expect(hiddenOut.scene?.id).toBe('vid-avi-1');
+    expect(router.getState().sessions[sessId].playing).toBe(true);
+
+    // Reopening output window keeps exact same running session
+    router.setOutputAction(principal.id, { type: 'set-visible', visible: true });
+    expect(router.getState().outputs.find((o) => o.id === principal.id)!.sessionId).toBe(sessId);
+
+    // When video finishes -> transitions cleanly to idle background (scene: null, isBlack: false, idleBackgroundAssetId kept)
+    router.reportOutputSessionProgress(principal.id, {
+      sessionId: sessId,
+      currentTime: 120,
+      duration: 120,
+      playing: false,
+      ended: true,
+    });
+    const afterEnd = router.getState().outputs.find((o) => o.id === principal.id)!;
+    expect(afterEnd.scene).toBeNull();
+    expect(afterEnd.sessionId).toBeNull();
+    expect(afterEnd.isBlack).toBe(false);
+    expect(afterEnd.idleBackgroundAssetId).toBe('bg-iglesia-1');
+
+    // Explicit Black shutter still works even when idle background is set
+    router.setOutputAction(principal.id, { type: 'toggle-black', force: true });
+    expect(router.getState().outputs.find((o) => o.id === principal.id)!.isBlack).toBe(true);
+  });
 });

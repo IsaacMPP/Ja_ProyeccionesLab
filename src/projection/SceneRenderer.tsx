@@ -392,6 +392,7 @@ interface SceneRendererProps {
   textCleared?: boolean;
   showLogoOverlay?: boolean;
   logoUrl?: string | null;
+  idleBackgroundUrl?: string | null;
   identifyLabel?: string | null;
   /** True ONLY in real public output windows; false in Preview & Supervisor mirror */
   isPublicOutput?: boolean;
@@ -431,8 +432,10 @@ const MINISTRY_ACCENT: Record<string, string> = {
   general: '#274765',
 };
 
-function getSceneTransitionKey(scene: ScenePayload | null): string {
-  if (!scene) return 'empty';
+function getSceneTransitionKey(scene: ScenePayload | null, idleBackgroundUrl?: string | null): string {
+  if (!scene || scene.type === 'empty') {
+    return idleBackgroundUrl ? `idle-bg:${idleBackgroundUrl}` : 'empty';
+  }
   if (scene.type === 'pdf-page' && scene.pdfPage) {
     return `pdf:${scene.assetId ?? scene.pdfPage.pdfUrl}:p${scene.pdfPage.pageNumber}`;
   }
@@ -451,6 +454,7 @@ function getSceneTransitionKey(scene: ScenePayload | null): string {
 const SceneLayer: React.FC<SceneRendererProps> = ({
   scene,
   textCleared = false,
+  idleBackgroundUrl = null,
   isPublicOutput = false,
   isPrivatePreview = false,
   previewLocalMuted = true,
@@ -588,6 +592,17 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
 
   const renderContent = () => {
     if (!scene || scene.type === 'empty' || scene.type === 'black') {
+      if (scene?.type !== 'black' && !isPrivatePreview && idleBackgroundUrl) {
+        return (
+          <div style={{ width: '100%', height: '100%', background: '#000', position: 'relative' }}>
+            <img
+              src={idleBackgroundUrl}
+              alt=""
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            />
+          </div>
+        );
+      }
       if (!isPublicOutput && (!scene || scene.type === 'empty')) {
         return (
           <div
@@ -655,19 +670,32 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
 
     if (scene.type === 'asset-audio' && scene.mediaUrl) {
       return (
-        <div style={{ width: '100%', height: '100%', background: '#040a14', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
+        <div style={{ width: '100%', height: '100%', background: '#040a14', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', position: 'relative' }}>
+          {!isPrivatePreview && idleBackgroundUrl && (
+            <img
+              src={idleBackgroundUrl}
+              alt=""
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            />
+          )}
           {(isPublicOutput || isPrivatePreview) && (
             <audio
               key={scene.mediaUrl}
               ref={audioRef}
               src={scene.mediaUrl}
               preload="auto"
+              onLoadedMetadata={(e) => {
+                if (!isPrivatePreview && session && session.currentTime > 0.3) {
+                  e.currentTarget.currentTime = session.currentTime;
+                }
+                emitProgress(e.currentTarget);
+              }}
               onTimeUpdate={(e) => emitProgress(e.currentTarget)}
               onEnded={(e) => emitProgress(e.currentTarget, true)}
             />
           )}
           {!isPublicOutput && (
-            <div style={{ textAlign: 'center', padding: '6%' }}>
+            <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', padding: '4% 6%', borderRadius: 10, background: idleBackgroundUrl ? 'rgba(4,10,20,0.68)' : 'transparent' }}>
               <div style={{ fontSize: '0.8em', color: '#FFC400', fontWeight: 700, letterSpacing: '0.1em' }}>
                 AUDIO DE ESCENA
               </div>
@@ -1248,6 +1276,7 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     isBlack = false,
     showLogoOverlay = false,
     logoUrl = null,
+    idleBackgroundUrl = null,
     identifyLabel = null,
     isPublicOutput = false,
     isPrivatePreview = false,
@@ -1255,17 +1284,24 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     showSafeZones = false,
   } = props;
 
-  const sceneKey = getSceneTransitionKey(scene);
-  const prevSceneRef = useRef<{ key: string; scene: ScenePayload | null; textCleared?: boolean }>({
+  const sceneKey = getSceneTransitionKey(scene, isPrivatePreview ? null : idleBackgroundUrl);
+  const prevSceneRef = useRef<{
+    key: string;
+    scene: ScenePayload | null;
+    textCleared?: boolean;
+    idleBackgroundUrl?: string | null;
+  }>({
     key: sceneKey,
     scene,
     textCleared: props.textCleared,
+    idleBackgroundUrl: isPrivatePreview ? null : idleBackgroundUrl,
   });
 
   const [outgoing, setOutgoing] = useState<{
     key: string;
     scene: ScenePayload | null;
     textCleared?: boolean;
+    idleBackgroundUrl?: string | null;
   } | null>(null);
   const [fadingKey, setFadingKey] = useState<string | null>(null);
   const [fadeActive, setFadeActive] = useState(true);
@@ -1276,13 +1312,24 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
 
   useEffect(() => {
     const prev = prevSceneRef.current;
+    const effectiveIdle = isPrivatePreview ? null : idleBackgroundUrl;
     if (prev.key === sceneKey) {
-      prevSceneRef.current = { key: sceneKey, scene, textCleared: props.textCleared };
+      prevSceneRef.current = {
+        key: sceneKey,
+        scene,
+        textCleared: props.textCleared,
+        idleBackgroundUrl: effectiveIdle,
+      };
       return;
     }
 
     if (!canCrossfade) {
-      prevSceneRef.current = { key: sceneKey, scene, textCleared: props.textCleared };
+      prevSceneRef.current = {
+        key: sceneKey,
+        scene,
+        textCleared: props.textCleared,
+        idleBackgroundUrl: effectiveIdle,
+      };
       setOutgoing(null);
       setFadingKey(null);
       setFadeActive(true);
@@ -1293,7 +1340,12 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     setOutgoing(prev);
     setFadingKey(sceneKey);
     setFadeActive(false);
-    prevSceneRef.current = { key: sceneKey, scene, textCleared: props.textCleared };
+    prevSceneRef.current = {
+      key: sceneKey,
+      scene,
+      textCleared: props.textCleared,
+      idleBackgroundUrl: effectiveIdle,
+    };
 
     let raf1 = 0;
     let raf2 = 0;
@@ -1348,6 +1400,7 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
               <SceneLayer
                 scene={outgoing.scene}
                 textCleared={outgoing.textCleared}
+                idleBackgroundUrl={outgoing.idleBackgroundUrl}
                 isPublicOutput={false}
                 isPrivatePreview={false}
                 outputMuted={true}

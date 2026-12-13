@@ -42,6 +42,13 @@ interface Props {
 
 type FilterType = 'all' | 'video' | 'image' | 'audio';
 
+const TRANSCODED_VIDEO_PATH_RE = /\.(avi|mkv|wmv|mpeg|mpg|flv|vob)$/i;
+
+function isTranscodedVideoAsset(asset: Asset): boolean {
+  const p = asset.managedPath || asset.externalPath || asset.relativePath || '';
+  return TRANSCODED_VIDEO_PATH_RE.test(p);
+}
+
 function getFolderLabel(p: string): string {
   const clean = p.replace(/[\\/]+$/, '');
   const parts = clean.split(/[\\/]/);
@@ -411,7 +418,11 @@ export const MultimediaView: React.FC<Props> = ({
                     {asset.mediaType === 'image' ? (
                       <img src={mediaUrl} alt={asset.displayName} loading="lazy" />
                     ) : asset.mediaType === 'video' ? (
-                      <video src={mediaUrl} preload="metadata" muted playsInline />
+                      isTranscodedVideoAsset(asset) ? (
+                        <img src={`${mediaUrl}?poster=1`} alt={asset.displayName} loading="lazy" />
+                      ) : (
+                        <video src={mediaUrl} preload="metadata" muted playsInline />
+                      )
                     ) : (
                       <div style={{ fontSize: 28, color: 'var(--accent-gold)' }}>♫</div>
                     )}

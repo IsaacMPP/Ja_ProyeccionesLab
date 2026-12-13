@@ -31,8 +31,8 @@ const TABS: { id: ConfigTab; icon: string; label: string; keywords: string }[] =
   { id: 'audio', icon: '🔊', label: 'Audio', keywords: 'volumen bocinas dispositivo solo audio atenuar' },
   { id: 'bibliotecas', icon: '📁', label: 'Bibliotecas', keywords: 'carpetas portable usb himnario multimedia sincronizar' },
   { id: 'biblias', icon: '📖', label: 'Biblias', keywords: 'fsb json csv importar traduccion version' },
-  { id: 'reproduccion', icon: '▶', label: 'Reproducción', keywords: 'transicion fundido corte doble clic fin himno' },
-  { id: 'marca', icon: '🎨', label: 'Marca y diseños', keywords: 'icono logo tema contraste apariencia' },
+  { id: 'reproduccion', icon: '▶', label: 'Reproducción', keywords: 'transicion fundido corte doble clic fin himno fondo video' },
+  { id: 'marca', icon: '🎨', label: 'Marca y diseños', keywords: 'icono logo fondo reposo background tema contraste apariencia' },
   { id: 'atajos', icon: '⌨', label: 'Atajos', keywords: 'teclado f9 f10 flechas acceso rapido' },
   { id: 'datos', icon: '💾', label: 'Datos y respaldo', keywords: 'sqlite carpeta datos backup portable' },
   { id: 'diagnostico', icon: '🩺', label: 'Diagnóstico', keywords: 'reporte error log copiar escaneo' },
@@ -464,7 +464,8 @@ export const ConfiguracionView: React.FC<Props> = ({
               value={settings.hymnEndBehavior}
               onChange={(e) => void onUpdateSettings({ hymnEndBehavior: e.target.value as HymnEndBehavior })}
             >
-              <option value="hold-last-frame">Detener y mantener último cuadro (predeterminado)</option>
+              <option value="idle-background">Mostrar imagen de fondo de reposo asignada</option>
+              <option value="hold-last-frame">Detener y mantener último cuadro</option>
               <option value="black">Pasar a negro limpio</option>
               <option value="prepare-next">Preparar siguiente en Vista Previa</option>
             </select>
@@ -542,6 +543,72 @@ export const ConfiguracionView: React.FC<Props> = ({
                 </div>
                 <span className="muted" style={{ fontSize: 11.5 }}>
                   El icono elegido se copia a <span className="mono">08-Iconos/</span> y se aplica de inmediato al abrir la app y en la barra de tareas de Windows.
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="panel col">
+            <strong>Fondo de reposo y al terminar videos (evita pantalla negra)</strong>
+            <div className="row-wrap" style={{ gap: 12, alignItems: 'center' }}>
+              <div
+                style={{
+                  width: 112,
+                  height: 63,
+                  borderRadius: 8,
+                  background: '#050E1E',
+                  border: settings.defaultIdleBackgroundAssetId
+                    ? '1.5px solid #10B981'
+                    : '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                {settings.defaultIdleBackgroundAssetId ? (
+                  <img
+                    src={`ja-media://asset/${encodeURIComponent(settings.defaultIdleBackgroundAssetId)}`}
+                    alt="Fondo de reposo"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : (
+                  <span className="muted" style={{ fontSize: 10.5, textAlign: 'center', padding: 4 }}>
+                    Sin fondo
+                  </span>
+                )}
+              </div>
+              <div className="col" style={{ gap: 6, flex: 1 }}>
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      const picked = await window.jaProyecciones.pickBackgroundImageFile();
+                      if (!picked) return;
+                      await onUpdateSettings({
+                        defaultIdleBackgroundAssetId: picked.id,
+                        hymnEndBehavior: 'idle-background',
+                      });
+                      await onRefreshAll();
+                      onNotify(`Fondo de reposo «${picked.displayName}» asignado.`);
+                    }}
+                  >
+                    🖼 Elegir imagen de fondo...
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    disabled={!settings.defaultIdleBackgroundAssetId}
+                    onClick={async () => {
+                      await onUpdateSettings({ defaultIdleBackgroundAssetId: null });
+                      onNotify('Fondo de reposo quitado.');
+                    }}
+                  >
+                    Quitar fondo
+                  </button>
+                </div>
+                <span className="muted" style={{ fontSize: 11.5 }}>
+                  Esta imagen se mostrará con fundido suave al terminar cualquier video/himno o cuando Programa esté vacío (el botón <strong>Negro F10</strong> siempre conserva prioridad). También puedes asignarla con 1 clic desde el módulo <strong>Fondos</strong>.
                 </span>
               </div>
             </div>

@@ -39,7 +39,9 @@ const PAGE_SIZE = 24;
  * is near the visible viewport — preventing GPU compositor freezes and freeing decoders
  * instantly when switching between Himnario and Cantos JA.
  */
-const LazyVideoThumb: React.FC<{ src: string }> = ({ src }) => {
+const TRANSCODED_VIDEO_EXT_RE = /\.(avi|mkv|wmv|mpeg|mpg|flv|vob)$/i;
+
+const LazyVideoThumb: React.FC<{ src: string; usePoster?: boolean }> = ({ src, usePoster = false }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
 
@@ -75,7 +77,16 @@ const LazyVideoThumb: React.FC<{ src: string }> = ({ src }) => {
       }}
     >
       {visible ? (
-        <video src={src} preload="metadata" muted playsInline />
+        usePoster ? (
+          <img
+            src={`${src}?poster=1`}
+            alt=""
+            loading="lazy"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <video src={src} preload="metadata" muted playsInline />
+        )
       ) : (
         <span style={{ fontSize: 22, color: 'rgba(255, 209, 0, 0.45)' }}>▶</span>
       )}
@@ -535,7 +546,10 @@ export const HimnarioView: React.FC<Props> = ({
                       title="Clic para preparar en Vista Previa"
                     >
                       {item.mediaType === 'video' ? (
-                        <LazyVideoThumb src={mediaUrl} />
+                        <LazyVideoThumb
+                          src={mediaUrl}
+                          usePoster={TRANSCODED_VIDEO_EXT_RE.test(item.extension || item.fileName)}
+                        />
                       ) : (
                         <div style={{ fontSize: 28, color: 'var(--accent-gold)', zIndex: 1 }}>♪</div>
                       )}

@@ -489,6 +489,7 @@ export interface OutputState {
   isFrozen: boolean;
   showLogoOverlay: boolean;
   logoAssetId: string | null;
+  idleBackgroundAssetId?: string | null;
   textCleared: boolean;
   transitionMs: number;
   muted: boolean;
@@ -512,7 +513,7 @@ export interface PlaybackSession {
 }
 
 export type BgmDuckPolicy = 'duck' | 'pause' | 'mix';
-export type HymnEndBehavior = 'hold-last-frame' | 'black' | 'prepare-next';
+export type HymnEndBehavior = 'idle-background' | 'hold-last-frame' | 'black' | 'prepare-next';
 
 export interface ShortcutConfig {
   projectPrepared: string;
@@ -543,6 +544,8 @@ export interface Settings {
   bgmFadeMs: number;
   hymnEndBehavior: HymnEndBehavior;
   defaultLogoAssetId: string | null;
+  /** Default background image shown when a video ends or Program has no active scene (never overrides Black shutter) */
+  defaultIdleBackgroundAssetId?: string | null;
   shortcuts: ShortcutConfig;
   theme: 'dark' | 'high-contrast';
   lastOpenedProgramId: string | null;

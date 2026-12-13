@@ -44,6 +44,7 @@ export class OutputRouter {
   private state: LiveState;
   private listeners = new Set<(state: LiveState) => void>();
   private defaultLogoAssetId: string | null;
+  private defaultIdleBackgroundAssetId: string | null;
   private hymnEndBehavior: HymnEndBehavior;
   /** AUD-02 / A-AUD-03: Tracks exact Principal video session temporarily muted by Solo Audio */
   private soloMutedPrincipalSessionId: string | null = null;
@@ -56,9 +57,11 @@ export class OutputRouter {
     soloAudioVolume?: number;
     bgmDuckPolicy?: BgmDuckPolicy;
     defaultLogoAssetId?: string | null;
+    defaultIdleBackgroundAssetId?: string | null;
     hymnEndBehavior?: HymnEndBehavior;
   } = {}) {
     this.defaultLogoAssetId = opts.defaultLogoAssetId ?? 'logos.ja';
+    this.defaultIdleBackgroundAssetId = opts.defaultIdleBackgroundAssetId ?? null;
     this.hymnEndBehavior = opts.hymnEndBehavior ?? 'hold-last-frame';
 
     const initialOutputs = this.buildInitialOutputs(
@@ -140,6 +143,7 @@ export class OutputRouter {
         isFrozen: false,
         showLogoOverlay: false,
         logoAssetId: this.defaultLogoAssetId,
+        idleBackgroundAssetId: this.defaultIdleBackgroundAssetId,
         textCleared: false,
         transitionMs,
         muted: role !== 'principal', // ONLY Principal emits audio by default (T04)
@@ -172,6 +176,7 @@ export class OutputRouter {
         isFrozen: false,
         showLogoOverlay: false,
         logoAssetId: this.defaultLogoAssetId,
+        idleBackgroundAssetId: this.defaultIdleBackgroundAssetId,
         textCleared: false,
         transitionMs,
         muted: false,
@@ -283,6 +288,7 @@ export class OutputRouter {
           isFrozen: false,
           showLogoOverlay: false,
           logoAssetId: this.defaultLogoAssetId,
+          idleBackgroundAssetId: this.defaultIdleBackgroundAssetId,
           textCleared: false,
           transitionMs: this.state.transitionMs,
           muted: role !== 'principal',
@@ -810,17 +816,38 @@ export class OutputRouter {
       playing: data.playing,
     };
 
-    const nextOutputs =
-      data.ended && this.hymnEndBehavior === 'black'
+    const shouldClearToIdleBg =
+      Boolean(data.ended) &&
+      this.hymnEndBehavior === 'idle-background' &&
+      Boolean(this.defaultIdleBackgroundAssetId) &&
+      !this.state.playlistRuntime.playing;
+
+    const nextSessions: Record<string, PlaybackSession> = {
+      ...this.state.sessions,
+      [updated.id]: updated,
+    };
+    if (shouldClearToIdleBg) {
+      delete nextSessions[updated.id];
+    }
+
+    const nextOutputs = data.ended
+      ? this.hymnEndBehavior === 'black'
         ? this.state.outputs.map((o) =>
             sess.targetOutputIds.includes(o.id) ? { ...o, isBlack: true } : o
           )
-        : this.state.outputs;
+        : shouldClearToIdleBg
+          ? this.state.outputs.map((o) =>
+              sess.targetOutputIds.includes(o.id)
+                ? { ...o, scene: null, sessionId: null, isBlack: false, textCleared: false }
+                : o
+            )
+          : this.state.outputs
+      : this.state.outputs;
 
     this.state = {
       ...this.state,
       outputs: nextOutputs,
-      sessions: { ...this.state.sessions, [updated.id]: updated },
+      sessions: nextSessions,
       bgmDuckingActive:
         data.playing &&
         out.role === 'principal' &&
@@ -1073,5 +1100,53 @@ export class OutputRouter {
 
   setHymnEndBehavior(behavior: HymnEndBehavior): void {
     this.hymnEndBehavior = behavior;
+  }
+
+  setDefaultLogo(assetId: string | null): LiveState {
+    this.defaultLogoAssetId = assetId;
+    return this.commit({
+      outputs: this.state.outputs.map((o) => ({
+        ...o,
+        logoAssetId: assetId,
+      })),
+    });
+  }
+
+  setDefaultIdleBackground(assetId: string | null): LiveState {
+    this.defaultIdleBackgroundAssetId = assetId;
+    return this.commit({
+      outputs: this.state.outputs.map((o) => ({
+        ...o,
+        idleBackgroundAssetId: assetId,
+      })),
+    });
+  }
+
+  /**
+   * Transitions finished outputs cleanly back to the assigned idle background image
+   * (called when a standalone video or the final track of a playlist ends).
+   */
+  applyEndedMediaFallback(sessionId: string): LiveState {
+    if (
+      this.hymnEndBehavior !== 'idle-background' ||
+      !this.defaultIdleBackgroundAssetId
+    ) {
+      return this.state;
+    }
+    const hasMatch = this.state.outputs.some((o) => o.sessionId === sessionId);
+    if (!hasMatch) return this.state;
+
+    const nextSessions = { ...this.state.sessions };
+    delete nextSessions[sessionId];
+    const nextOutputs = this.state.outputs.map((o) =>
+      o.sessionId === sessionId
+        ? { ...o, scene: null, sessionId: null, isBlack: false, textCleared: false }
+        : o
+    );
+    return this.commit({
+      outputs: nextOutputs,
+      sessions: nextSessions,
+      bgmDuckingActive: false,
+    });
   }
 }

@@ -39,6 +39,11 @@ import {
 import { scanAdditionalMultimediaFolders, scanLibraryDirectory } from './libraryScanner';
 import { filterValidPlaylistEntries, findExistingDuplicateAsset } from './assetDedupe';
 import { importPowerPointPresentation } from './pptxImporter';
+import {
+  ensureCompatibleMp4Path,
+  getCachedVideoPosterPath,
+  needsVideoTranscode,
+} from './aviTranscoder';
 import { LOCAL_REHEARSAL_OUTPUT_ID, OutputRouter } from './outputRouter';
 import { createSplashWindow } from './splashScreen';
 import {
@@ -88,6 +93,8 @@ if (!gotLock) {
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
 const outputWindows = new Map<string, BrowserWindow>();
+const forceDestroyOutputIds = new Set<string>();
+let isAppQuitting = false;
 let db: JaProyeccionesDatabase;
 let router: OutputRouter;
 
@@ -259,6 +266,56 @@ function createMediaStreamResponse(filePath: string, mimeType: string, request: 
   });
 }
 
+async function serveMediaFileResponse(
+  filePath: string,
+  mimeType: string,
+  request: Request,
+  parsedUrl: URL
+): Promise<Response> {
+  if (parsedUrl.searchParams.get('poster') === '1') {
+    const posterPath = await getCachedVideoPosterPath(
+      filePath,
+      db.getSettings().managedMediaRoot
+    );
+    if (posterPath && fs.existsSync(posterPath)) {
+      const data = fs.readFileSync(posterPath);
+      return new Response(data, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+    return new Response('Miniatura no disponible', { status: 404 });
+  }
+
+  if (needsVideoTranscode(filePath)) {
+    const mp4Path = await ensureCompatibleMp4Path({
+      sourceFilePath: filePath,
+      cacheRootDir: db.getSettings().managedMediaRoot,
+      onStatus: (active, detail) => {
+        sendProgress(
+          active
+            ? {
+                active: true,
+                title: 'Preparando video AVI nativo',
+                detail,
+                current: 50,
+                total: 100,
+                percent: null,
+              }
+            : { active: false, title: '', detail: '', current: 100, total: 100, percent: 100 }
+        );
+      },
+    });
+    return createMediaStreamResponse(mp4Path, 'video/mp4', request);
+  }
+
+  return createMediaStreamResponse(filePath, mimeType, request);
+}
+
 function registerMediaProtocol(): void {
   protocol.handle('ja-media', async (request) => {
     try {
@@ -278,10 +335,11 @@ function registerMediaProtocol(): void {
         if (!resolved.ok || !resolved.filePath) {
           return new Response(resolved.error || 'Archivo no accesible', { status: 404 });
         }
-        return createMediaStreamResponse(
+        return await serveMediaFileResponse(
           resolved.filePath,
           asset.mimeType || 'application/octet-stream',
-          request
+          request,
+          parsed
         );
       }
 
@@ -313,7 +371,12 @@ function registerMediaProtocol(): void {
         if (!check.ok || !check.resolvedPath) {
           return new Response(check.error || 'Archivo no accesible', { status: 403 });
         }
-        return createMediaStreamResponse(check.resolvedPath, item.mimeType || 'video/mp4', request);
+        return await serveMediaFileResponse(
+          check.resolvedPath,
+          item.mimeType || 'video/mp4',
+          request,
+          parsed
+        );
       }
 
       return new Response('Recurso no autorizado', { status: 403 });
@@ -449,13 +512,16 @@ function createMainWindow(): void {
   }
 
   mainWindow.on('closed', () => {
+    isAppQuitting = true;
     if (settingsWindow && !settingsWindow.isDestroyed()) {
       settingsWindow.close();
     }
-    for (const win of outputWindows.values()) {
-      if (!win.isDestroyed()) win.close();
+    for (const [id, win] of Array.from(outputWindows.entries())) {
+      forceDestroyOutputIds.add(id);
+      if (!win.isDestroyed()) win.destroy();
     }
     outputWindows.clear();
+    forceDestroyOutputIds.clear();
     mainWindow = null;
   });
 }
@@ -473,16 +539,26 @@ function openOutputWindow(outputId: string) {
     return router.setError(`La pantalla «${out.label}» está desconectada.`);
   }
 
-  const existing = outputWindows.get(outputId);
-  if (existing && !existing.isDestroyed()) {
-    existing.show();
-    return router.setOutputAction(outputId, { type: 'set-visible', visible: true });
-  }
-
   const displays = screen.getAllDisplays();
   const targetDisplay =
     displays.find((d) => d.id === out.displayId) ?? screen.getPrimaryDisplay();
   const isRehearsalWin = out.windowMode === 'rehearsal-window';
+
+  const existing = outputWindows.get(outputId);
+  if (existing && !existing.isDestroyed()) {
+    // Re-show the live hidden output window so audio & video continue seamlessly without any drop!
+    if (!isRehearsalWin) {
+      existing.setBounds(targetDisplay.bounds);
+      if (process.platform === 'darwin') {
+        existing.setAlwaysOnTop(true, 'screen-saver');
+        existing.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      } else if (!existing.isFullScreen()) {
+        existing.setFullScreen(true);
+      }
+    }
+    existing.show();
+    return router.setOutputAction(outputId, { type: 'set-visible', visible: true });
+  }
 
   const isMacBorderlessFullscreen = process.platform === 'darwin' && !isRehearsalWin;
 
@@ -534,9 +610,19 @@ function openOutputWindow(outputId: string) {
     broadcastLiveState();
   });
 
+  // Hide instead of destroying when the operator closes the projection window (X / Esc / Cerrar):
+  // keeps audio & video playing continuously in the background and resumes at the exact frame on reopen!
+  win.on('close', (event) => {
+    if (!isAppQuitting && !forceDestroyOutputIds.has(outputId)) {
+      event.preventDefault();
+      win.hide();
+      router.setOutputAction(outputId, { type: 'set-visible', visible: false });
+    }
+  });
+
   win.on('closed', () => {
     outputWindows.delete(outputId);
-    // Hiding/closing window does NOT clear program or stop other outputs!
+    forceDestroyOutputIds.delete(outputId);
     router.setOutputAction(outputId, { type: 'set-visible', visible: false });
   });
 
@@ -544,12 +630,20 @@ function openOutputWindow(outputId: string) {
   return router.setOutputAction(outputId, { type: 'set-visible', visible: true });
 }
 
-function closeOutputWindow(outputId: string) {
+function closeOutputWindow(outputId: string, destroy = false) {
   const win = outputWindows.get(outputId);
   if (win && !win.isDestroyed()) {
-    win.close();
+    if (destroy) {
+      forceDestroyOutputIds.add(outputId);
+      win.close();
+      outputWindows.delete(outputId);
+    } else {
+      // Hide keeps playback & audio alive with zero interruption until explicitly stopped or reopened
+      win.hide();
+    }
+  } else if (destroy) {
+    outputWindows.delete(outputId);
   }
-  outputWindows.delete(outputId);
   return router.setOutputAction(outputId, { type: 'set-visible', visible: false });
 }
 
@@ -641,18 +735,25 @@ function executePlaylistEntry(playlist: Playlist, entry: PlaylistEntry, publishN
   });
 }
 
-function handleOutputMediaEof(outputId: string): void {
+function handleOutputMediaEof(outputId: string, endedSessionId: string): void {
   const st = router.getState();
   const runtime = st.playlistRuntime;
-  if (!runtime.activePlaylistId || !runtime.playing) return;
+  if (!runtime.activePlaylistId || !runtime.playing) {
+    router.applyEndedMediaFallback(endedSessionId);
+    return;
+  }
   const playlist = db.getPlaylist(runtime.activePlaylistId);
-  if (!playlist) return;
+  if (!playlist) {
+    router.applyEndedMediaFallback(endedSessionId);
+    return;
+  }
 
   // Only react to EOF from one of the playlist's outputs (never preview!)
   if (
     playlist.targetOutputIds.length > 0 &&
     !playlist.targetOutputIds.includes(outputId)
   ) {
+    router.applyEndedMediaFallback(endedSessionId);
     return;
   }
 
@@ -669,6 +770,7 @@ function handleOutputMediaEof(outputId: string): void {
       playing: false,
       lastStatusMessage: step.reason ?? 'Fin de la lista.',
     });
+    router.applyEndedMediaFallback(endedSessionId);
     return;
   }
 
@@ -681,6 +783,7 @@ function handleOutputMediaEof(outputId: string): void {
       playing: false,
       lastStatusMessage: `Siguiente preparado en previa: ${step.nextEntry.title}`,
     });
+    router.applyEndedMediaFallback(endedSessionId);
     return;
   }
 
@@ -702,6 +805,7 @@ function handleOutputMediaEof(outputId: string): void {
         playing: false,
         lastStatusMessage: guard.reason ?? 'Auto-publicación cancelada por seguridad.',
       });
+      router.applyEndedMediaFallback(endedSessionId);
       return;
     }
     router.updatePlaylistRuntime({ playedIdsInShuffleRound: step.nextPlayedInRound });
@@ -716,9 +820,7 @@ function registerDisplayListeners(): void {
     // Close any output window whose physical monitor disconnected (protect laptop!)
     for (const out of state.outputs) {
       if (!out.connected && outputWindows.has(out.id)) {
-        const win = outputWindows.get(out.id);
-        if (win && !win.isDestroyed()) win.close();
-        outputWindows.delete(out.id);
+        closeOutputWindow(out.id, true);
       } else if (out.connected && outputWindows.has(out.id) && out.windowMode === 'fullscreen') {
         // Adjust bounds on rotation/DPI change (T07)
         const disp = screen.getAllDisplays().find((d) => d.id === out.displayId);
@@ -833,6 +935,10 @@ function registerIpcHandlers(): void {
       router.controlSoloAudio({ action: 'duck-policy', duckPolicy: patch.bgmDuckPolicy });
     }
     if (patch.hymnEndBehavior !== undefined) router.setHymnEndBehavior(patch.hymnEndBehavior);
+    if (patch.defaultLogoAssetId !== undefined) router.setDefaultLogo(patch.defaultLogoAssetId ?? null);
+    if (patch.defaultIdleBackgroundAssetId !== undefined) {
+      router.setDefaultIdleBackground(patch.defaultIdleBackgroundAssetId ?? null);
+    }
     broadcastDataChanged('settings');
     return updated;
   });
@@ -975,7 +1081,7 @@ function registerIpcHandlers(): void {
           filters: [
             {
               name: 'Medios compatibles',
-              extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'pdf'],
+              extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'm4v', 'webm', 'mov', 'avi', 'mkv', 'wmv', 'mpeg', 'mpg', 'flv', 'mp3', 'm4a', 'wav', 'ogg', 'flac', 'pdf'],
             },
           ],
         });
@@ -1313,7 +1419,7 @@ function registerIpcHandlers(): void {
       filters: [
         {
           name: 'Videos y Audios',
-          extensions: ['mp4', 'm4v', 'webm', 'mov', 'mkv', 'mp3', 'm4a', 'wav', 'ogg', 'flac'],
+          extensions: ['mp4', 'm4v', 'webm', 'mov', 'avi', 'mkv', 'wmv', 'mpeg', 'mpg', 'flv', 'mp3', 'm4a', 'wav', 'ogg', 'flac'],
         },
       ],
     });
@@ -1827,7 +1933,7 @@ function registerIpcHandlers(): void {
   ipcMain.on('outputs:progress', (_evt, outputId: string, data) => {
     const res = router.reportOutputSessionProgress(outputId, data);
     if (res.endedSessionId) {
-      handleOutputMediaEof(outputId);
+      handleOutputMediaEof(outputId, res.endedSessionId);
     }
   });
   ipcMain.handle('live:toggleRehearsal', (_evt, force?: boolean) =>
@@ -1866,8 +1972,9 @@ function registerIpcHandlers(): void {
 
   // ---- DIRECT BACKGROUND IMAGE PICKER (BIB-05 — reuses existing image without duplicating) ----
   ipcMain.handle('assets:pickBackgroundImage', async () => {
-    if (!mainWindow) return null;
-    const res = await dialog.showOpenDialog(mainWindow, {
+    const parent = getDialogParentWindow();
+    if (!parent) return null;
+    const res = await dialog.showOpenDialog(parent, {
       title: 'Elegir imagen de fondo (PNG / JPG / WebP)',
       properties: ['openFile'],
       filters: [{ name: 'Imágenes de fondo', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
@@ -1999,6 +2106,7 @@ app.whenReady().then(async () => {
     soloAudioVolume: settings.soloAudioVolume,
     bgmDuckPolicy: settings.bgmDuckPolicy,
     defaultLogoAssetId: settings.defaultLogoAssetId,
+    defaultIdleBackgroundAssetId: settings.defaultIdleBackgroundAssetId ?? null,
     hymnEndBehavior: settings.hymnEndBehavior,
   });
 
@@ -2068,6 +2176,12 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
+  isAppQuitting = true;
+  for (const [id, win] of Array.from(outputWindows.entries())) {
+    forceDestroyOutputIds.add(id);
+    if (!win.isDestroyed()) win.destroy();
+  }
+  outputWindows.clear();
   try {
     db?.markCleanShutdown();
   } catch {

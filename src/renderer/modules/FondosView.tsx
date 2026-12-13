@@ -50,13 +50,16 @@ export const FondosView: React.FC<Props> = ({
       const prev = byKey.get(dedupeKey);
       if (!prev) {
         byKey.set(dedupeKey, a);
-      } else if (settings.defaultLogoAssetId === a.id) {
-        // Keep the active logo instance if duplicated in legacy DB
+      } else if (
+        settings.defaultLogoAssetId === a.id ||
+        settings.defaultIdleBackgroundAssetId === a.id
+      ) {
+        // Keep the active logo or idle background instance if duplicated in legacy DB
         byKey.set(dedupeKey, a);
       }
     }
     return Array.from(byKey.values());
-  }, [assets, settings.defaultLogoAssetId]);
+  }, [assets, settings.defaultLogoAssetId, settings.defaultIdleBackgroundAssetId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -95,8 +98,13 @@ export const FondosView: React.FC<Props> = ({
   };
 
   const handleRemoveBackground = async (asset: Asset) => {
-    if (settings.defaultLogoAssetId === asset.id) {
-      await onUpdateSettings({ defaultLogoAssetId: null });
+    const patch: Partial<Settings> = {};
+    if (settings.defaultLogoAssetId === asset.id) patch.defaultLogoAssetId = null;
+    if (settings.defaultIdleBackgroundAssetId === asset.id) {
+      patch.defaultIdleBackgroundAssetId = null;
+    }
+    if (Object.keys(patch).length > 0) {
+      await onUpdateSettings(patch);
     }
     await window.jaProyecciones.deleteAsset(asset.id);
     await onRefreshAssets();
@@ -166,11 +174,12 @@ export const FondosView: React.FC<Props> = ({
             {filtered.map((asset) => {
               const mediaUrl = buildAssetMediaUrl(asset.id);
               const isDefaultLogo = settings.defaultLogoAssetId === asset.id;
+              const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
               const scene = buildSceneFromAsset(asset, 'contain');
               return (
                 <div
                   key={asset.id}
-                  className={`media-card ${isDefaultLogo ? 'selected' : ''}`}
+                  className={`media-card ${isDefaultLogo || isIdleBg ? 'selected' : ''}`}
                   draggable
                   onDragStart={(e) => startDragItem(e, { kind: 'asset', assetId: asset.id }, asset.displayName)}
                   onDragEnd={endDragItem}
@@ -198,6 +207,18 @@ export const FondosView: React.FC<Props> = ({
                       <video src={mediaUrl} preload="metadata" muted playsInline />
                     )}
                     {isDefaultLogo && <span className="media-thumb-badge">Logo activo</span>}
+                    {isIdleBg && (
+                      <span
+                        className="media-thumb-badge"
+                        style={{
+                          top: isDefaultLogo ? 28 : 6,
+                          background: 'rgba(16, 185, 129, 0.92)',
+                          color: '#032216',
+                        }}
+                      >
+                        Fondo reposo
+                      </span>
+                    )}
                   </div>
                   <div className="media-card-body">
                     <div className="media-card-title">{asset.displayName}</div>
@@ -209,15 +230,37 @@ export const FondosView: React.FC<Props> = ({
                         ▶ Proyectar
                       </button>
                       {asset.mediaType === 'image' && (
-                        <button
-                          className={`btn btn-xs ${isDefaultLogo ? 'btn-active-toggle' : ''}`}
-                          onClick={async () => {
-                            await onUpdateSettings({ defaultLogoAssetId: asset.id });
-                            onNotify(`«${asset.displayName}» definido como Logo oficial por defecto.`);
-                          }}
-                        >
-                          {isDefaultLogo ? '✓ Logo' : 'Usar Logo'}
-                        </button>
+                        <>
+                          <button
+                            className={`btn btn-xs ${isIdleBg ? 'btn-live' : ''}`}
+                            onClick={async () => {
+                              if (isIdleBg) {
+                                await onUpdateSettings({ defaultIdleBackgroundAssetId: null });
+                                onNotify('Fondo de reposo desactivado.');
+                              } else {
+                                await onUpdateSettings({
+                                  defaultIdleBackgroundAssetId: asset.id,
+                                  hymnEndBehavior: 'idle-background',
+                                });
+                                onNotify(
+                                  `«${asset.displayName}» asignado como fondo de reposo y al terminar videos.`
+                                );
+                              }
+                            }}
+                            title="Mostrar esta imagen automáticamente cuando termine un video o no haya escena en Programa"
+                          >
+                            {isIdleBg ? '✓ Fondo reposo' : '🖼 Fondo reposo'}
+                          </button>
+                          <button
+                            className={`btn btn-xs ${isDefaultLogo ? 'btn-active-toggle' : ''}`}
+                            onClick={async () => {
+                              await onUpdateSettings({ defaultLogoAssetId: asset.id });
+                              onNotify(`«${asset.displayName}» definido como Logo oficial por defecto.`);
+                            }}
+                          >
+                            {isDefaultLogo ? '✓ Logo' : 'Usar Logo'}
+                          </button>
+                        </>
                       )}
                       {asset.source !== 'catalog-22' && (
                         <button

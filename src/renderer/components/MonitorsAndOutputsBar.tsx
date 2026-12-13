@@ -111,6 +111,13 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
   const logoUrl =
     logoAsset?.status === 'available' ? buildAssetMediaUrl(logoAsset.id) : jaLogoOficial;
 
+  const effectiveIdleBgId = inspectedOutput?.idleBackgroundAssetId ?? null;
+  const idleBgAsset = effectiveIdleBgId ? assetsById.get(effectiveIdleBgId) : undefined;
+  const idleBackgroundUrl =
+    effectiveIdleBgId && (!idleBgAsset || idleBgAsset.status === 'available')
+      ? buildAssetMediaUrl(effectiveIdleBgId)
+      : null;
+
   const isPreviewVideo = liveState.previewScene?.type === 'asset-video';
   const isPreviewYouTube = liveState.previewScene?.type === 'youtube';
   const isPreviewPlayable = isPreviewVideo || isPreviewYouTube;
@@ -675,6 +682,7 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                   textCleared={inspectedOutput?.textCleared}
                   showLogoOverlay={inspectedOutput?.showLogoOverlay}
                   logoUrl={logoUrl}
+                  idleBackgroundUrl={idleBackgroundUrl}
                   isPublicOutput={false}
                   isPrivatePreview={false}
                   transitionMs={inspectedOutput?.transitionMs ?? liveState.transitionMs}
@@ -954,6 +962,7 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                 textCleared={inspectedOutput?.textCleared}
                 showLogoOverlay={inspectedOutput?.showLogoOverlay}
                 logoUrl={logoUrl}
+                idleBackgroundUrl={idleBackgroundUrl}
                 isPublicOutput={false}
                 isPrivatePreview={false}
                 session={inspectedSession}

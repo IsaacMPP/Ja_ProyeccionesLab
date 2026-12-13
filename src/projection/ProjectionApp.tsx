@@ -67,6 +67,9 @@ export const ProjectionApp: React.FC = () => {
       ? `ja-media://asset/${encodeURIComponent(myOutput.logoAssetId)}`
       : jaLogoOficial
     : null;
+  const idleBackgroundUrl = myOutput?.idleBackgroundAssetId
+    ? `ja-media://asset/${encodeURIComponent(myOutput.idleBackgroundAssetId)}`
+    : null;
 
   return (
     <div
@@ -85,6 +88,7 @@ export const ProjectionApp: React.FC = () => {
         textCleared={myOutput?.textCleared ?? false}
         showLogoOverlay={myOutput?.showLogoOverlay ?? false}
         logoUrl={logoUrl}
+        idleBackgroundUrl={idleBackgroundUrl}
         identifyLabel={
           myOutput?.identifyOverlay
             ? `${myOutput.label} · ${myOutput.role.toUpperCase()} (${myOutput.width}×${myOutput.height})`

@@ -489,12 +489,19 @@ export const BibliaView: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [handleStepVerse]);
 
+  const clearSearch = useCallback(() => {
+    setSearchQuery('');
+    setSearchResults(null);
+    setSelectedVerseIdx(0);
+    setRangeEndIdx(null);
+  }, []);
+
   const handleSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!selectedVersionId) return;
     const q = searchQuery.trim();
     if (!q) {
-      setSearchResults(null);
+      clearSearch();
       return;
     }
     const found = await window.jaProyecciones.searchBibleVerses({
@@ -562,7 +569,7 @@ export const BibliaView: React.FC<Props> = ({
               value={selectedVersionId}
               onChange={(e) => {
                 setSelectedVersionId(e.target.value);
-                setSearchResults(null);
+                clearSearch();
                 if (followArmed) {
                   setFollowArmed(false);
                   onNotify('Seguimiento en Programa desarmado al cambiar de traducción.');
@@ -629,18 +636,32 @@ export const BibliaView: React.FC<Props> = ({
               <span className="search-input-icon">🔍</span>
               <input
                 className="input search-input-field"
-                placeholder="Buscar cita (Gn 1:1, Gn 1:1-3, Jn 3:16) o palabras..."
+                placeholder="Buscar cita (Gn 1:1, Gn 1:1-3, Jn 3:16) o palabras... (Esc limpia)"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSearchQuery(next);
+                  if (!next.trim() && searchResults !== null) {
+                    setSearchResults(null);
+                    setSelectedVerseIdx(0);
+                    setRangeEndIdx(null);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    clearSearch();
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
               />
-              {searchQuery && (
+              {(searchQuery || searchResults !== null) && (
                 <button
                   type="button"
                   className="search-clear-btn"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSearchResults(null);
-                  }}
+                  onClick={clearSearch}
+                  title="Borrar búsqueda y volver a la vista normal"
+                  aria-label="Borrar búsqueda"
                 >
                   ✕
                 </button>
@@ -649,6 +670,16 @@ export const BibliaView: React.FC<Props> = ({
             <button type="submit" className="btn btn-xs btn-primary" disabled={!selectedVersionId}>
               Buscar
             </button>
+            {(searchQuery || searchResults !== null) && (
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={clearSearch}
+                title="Limpiar búsqueda y volver a todos los libros"
+              >
+                ✕ Limpiar
+              </button>
+            )}
           </form>
 
           <div className="row-wrap" style={{ gap: 5 }}>
@@ -1138,6 +1169,7 @@ export const BibliaView: React.FC<Props> = ({
                   title={b}
                   onClick={() => {
                     setSelectedBook(b);
+                    setSearchQuery('');
                     setSearchResults(null);
                   }}
                 >
@@ -1295,6 +1327,7 @@ export const BibliaView: React.FC<Props> = ({
                   style={{ padding: '4px 7px', fontSize: 11.5 }}
                   onClick={() => {
                     setSelectedBook(b);
+                    setSearchQuery('');
                     setSearchResults(null);
                   }}
                 >
@@ -1316,6 +1349,7 @@ export const BibliaView: React.FC<Props> = ({
                   className={`btn btn-xs ${selectedChapter === ch && !searchResults ? 'btn-primary' : ''}`}
                   onClick={() => {
                     setSelectedChapter(ch);
+                    setSearchQuery('');
                     setSearchResults(null);
                   }}
                 >
@@ -1328,15 +1362,27 @@ export const BibliaView: React.FC<Props> = ({
           {/* Verses column */}
           <div className="panel col" style={{ padding: 8, maxHeight: 480, overflowY: 'auto' }}>
             <div className="between" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
-              <strong>
-                {searchResults
-                  ? `Resultados (${searchResults.length})`
-                  : `${selectedBook} ${selectedChapter}${
-                      rangeEndIdx !== null && verses[selectedVerseIdx] && verses[rangeEndIdx]
-                        ? `:${verses[selectedVerseIdx].verse}-${verses[rangeEndIdx].verse}`
-                        : ''
-                    }`}
-              </strong>
+              <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                <strong>
+                  {searchResults
+                    ? `Resultados (${searchResults.length})`
+                    : `${selectedBook} ${selectedChapter}${
+                        rangeEndIdx !== null && verses[selectedVerseIdx] && verses[rangeEndIdx]
+                          ? `:${verses[selectedVerseIdx].verse}-${verses[rangeEndIdx].verse}`
+                          : ''
+                      }`}
+                </strong>
+                {searchResults !== null && (
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-active-toggle"
+                    onClick={clearSearch}
+                    title="Cerrar resultados y volver a libros y capítulos"
+                  >
+                    ← Volver a Biblia
+                  </button>
+                )}
+              </div>
               <div className="row" style={{ gap: 6 }}>
                 {currentVersion && <span className="badge">{currentVersion.abbreviation}</span>}
                 <button
@@ -1348,6 +1394,17 @@ export const BibliaView: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+
+            {searchResults !== null && searchResults.length === 0 && (
+              <div className="panel" style={{ textAlign: 'center', padding: 18 }}>
+                <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                  Sin coincidencias para «{searchQuery.trim()}»
+                </div>
+                <button type="button" className="btn btn-xs btn-primary" onClick={clearSearch}>
+                  ← Volver a todos los libros
+                </button>
+              </div>
+            )}
 
             {activeVerseList.map((v, idx) => {
               const inRange =
@@ -1383,6 +1440,20 @@ export const BibliaView: React.FC<Props> = ({
                     <span>{v.text}</span>
                   </div>
                   <div className="row" style={{ gap: 4 }} onClick={(e) => e.stopPropagation()}>
+                    {searchResults !== null && (
+                      <button
+                        className="btn btn-xs"
+                        onClick={() => {
+                          setSelectedBook(v.book);
+                          setSelectedChapter(v.chapter);
+                          setSearchQuery('');
+                          setSearchResults(null);
+                        }}
+                        title={`Ir a ${v.book} ${v.chapter} en la Biblia`}
+                      >
+                        📖
+                      </button>
+                    )}
                     {onAddBibleToProgram && (
                       <button
                         className="btn btn-xs"
