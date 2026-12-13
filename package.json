@@ -1,9 +1,9 @@
 {
   "name": "ja-proyecciones-lab",
   "productName": "JA Proyecciones Lab",
-  "version": "1.25.0",
-  "description": "JA Proyecciones (Build Experimental) — Consola audiovisual en vivo para la Iglesia Adventista del Séptimo Día y Ministerios Juveniles (UMSE 2026)",
-  "author": "JA Proyecciones Lab",
+  "version": "1.26.0",
+  "description": "JA Proyecciones Lab — Consola audiovisual en vivo para la Iglesia Adventista del Séptimo Día y Ministerios Juveniles",
+  "author": "Isaac Manuel Pérez Pavía",
   "license": "MIT",
   "main": "dist-electron/main.cjs",
   "scripts": {
@@ -129,7 +129,15 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "JA Proyecciones Lab",
-      "language": "2058"
+      "language": "2058",
+      "include": "build/installer.nsh",
+      "license": "build/license_es.txt",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerSidebar": "build/installer-sidebar.bmp",
+      "uninstallerSidebar": "build/installer-sidebar.bmp",
+      "installerHeader": "build/installer-header.bmp",
+      "runAfterFinish": true
     }
   }
 }

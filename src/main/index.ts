@@ -2124,7 +2124,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   // 1. Show Adobe / FreeShow-style JA Splash Window immediately (<100ms, crucial on USB!)
   const splash = createSplashWindow({
-    version: app.getVersion() || '1.25.0',
+    version: app.getVersion() || '1.26.0',
     isPortable: portableLayout.isPortable,
     iconPath: getEffectiveAppIconPath(),
   });

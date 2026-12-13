@@ -1,0 +1,71 @@
+﻿===============================================================================
+  JA PROYECCIONES LAB — INFORMACIÓN DEL PROGRAMA Y TÉRMINOS DE USO
+===============================================================================
+
+Producto:   JA Proyecciones Lab
+Autor:      Isaac Manuel Pérez Pavía
+Propósito:  Consola profesional de proyección y multimedia creada bajo la
+            necesidad de que quienes están a cargo de la cabina audiovisual
+            cuenten con una herramienta práctica, estable y accesible para
+            proyectar los contenidos de la iglesia.
+
+-------------------------------------------------------------------------------
+1. DESCRIPCIÓN DEL SISTEMA
+-------------------------------------------------------------------------------
+JA Proyecciones Lab integra en una sola consola de cabina:
+ - Proyección multipantalla con Vista Previa privada y Salida En Vivo con
+   transiciones de fundido suave (A/B) y continuidad de audio/video.
+ - Módulo de Biblia 100% offline con búsqueda por nombre completo y rangos
+   (ej. Juan 3:15-18) y cuadrícula rápida adaptada a pantallas 720p y 1080p.
+ - Himnario Adventista (613+), Cantos Juveniles, Multimedia con soporte
+   nativo de videos .MP4 / .AVI sin instalar códecs externos, fondos y logos
+   estáticos o animados en bucle, y arrastre directo de archivos.
+ - Biblioteca de YouTube con control en vivo y modo Solo Audio, soporte
+   offline de PowerPoint y PDF con mando a distancia, Programas de culto,
+   Listas musicales, Ceremonias JA y modo Portable USB.
+
+-------------------------------------------------------------------------------
+2. LICENCIA Y USO AUTORIZADO (MIT)
+-------------------------------------------------------------------------------
+Este software se distribuye de manera gratuita para iglesias, clubes JA,
+escuelas sabáticas, departamentos de comunicación y operadores de cabina.
+
+Se concede permiso, de forma gratuita, a cualquier persona que obtenga una
+copia de este software y de los archivos de documentación asociados, para
+utilizarlo sin restricciones en actividades eclesiásticas, educativas o
+personales, siempre que se conserve el aviso de autoría original de
+Isaac Manuel Pérez Pavía y este texto de licencia.
+
+-------------------------------------------------------------------------------
+3. CONTENIDOS DE TERCEROS Y DERECHOS DE AUTOR
+-------------------------------------------------------------------------------
+JA Proyecciones Lab es una herramienta local de reproducción y proyección.
+Cada iglesia u operador es responsable de contar con los permisos o licencias
+correspondientes para las versiones bíblicas (.fsb / .json / .csv), pistas,
+himnos, imágenes, videos, presentaciones y enlaces oficiales de YouTube que
+importe o proyecte durante sus reuniones.
+
+-------------------------------------------------------------------------------
+4. PRIVACIDAD Y ALMACENAMIENTO LOCAL
+-------------------------------------------------------------------------------
+JA Proyecciones Lab funciona de forma local (offline) sin recolectar datos
+personales ni enviar telemetría a servidores externos. Todas las bibliotecas,
+programas, respaldos y configuraciones permanecen exclusivamente en tu
+computadora o en tu carpeta portable USB.
+
+-------------------------------------------------------------------------------
+5. EXCLUSIÓN DE GARANTÍAS Y RECOMENDACIÓN DE CABINA
+-------------------------------------------------------------------------------
+EL SOFTWARE SE PROPORCIONA "TAL CUAL", SIN GARANTÍA DE NINGÚN TIPO, EXPRESA O
+IMPLÍCITA. En ningún caso el autor será responsable de daños o pérdidas
+derivadas del uso del programa. Se recomienda realizar pruebas previas con
+el proyector y mantener copias de respaldo periódicas desde Configuración.
+
+-------------------------------------------------------------------------------
+6. COMPONENTES DE CÓDIGO ABIERTO INCLUIDOS
+-------------------------------------------------------------------------------
+Este instalador incluye tecnologías de código abierto bajo sus respectivas
+licencias: Electron, Chromium, React, SQL.js (WebAssembly), PDF.js y FFmpeg.
+
+Al marcar la casilla de aceptación y continuar con la instalación, confirmas
+que has leído y aceptas estos términos y condiciones de uso.
