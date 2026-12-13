@@ -495,6 +495,13 @@ const MINISTRY_ACCENT: Record<string, string> = {
   gm: '#1d4ed8',
   lj: '#0369a1',
   ja: '#ca8a04',
+  mm: '#db2777',
+  mia: '#ea580c',
+  'escuela-sabatica': '#0d9488',
+  mayordomia: '#16a34a',
+  'ministerio-personal': '#7c3aed',
+  familia: '#0284c7',
+  musica: '#9333ea',
   mexico: '#15803d',
   biblia: '#475569',
   general: '#274765',
@@ -1115,7 +1122,10 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     }
 
     if (scene.type === 'manual-text' && scene.manualText) {
-      const accent = MINISTRY_ACCENT[scene.manualText.ministry ?? 'general'] ?? '#274765';
+      const accent =
+        scene.manualText.accentColor ??
+        MINISTRY_ACCENT[scene.manualText.ministry ?? 'general'] ??
+        '#274765';
       const st = scene.manualText.style;
       const bgStyle: React.CSSProperties = st
         ? st.backgroundType === 'solid'

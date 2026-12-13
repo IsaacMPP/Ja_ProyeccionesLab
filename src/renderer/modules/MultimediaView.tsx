@@ -5,7 +5,8 @@
 // =============================================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { Asset, HymnalMediaItem, ScenePayload, Settings } from '../../shared/types';
+import type { Asset, HymnalMediaItem, MinistryId, ScenePayload, Settings } from '../../shared/types';
+import { findMinistryById, getVisibleMinistries, normalizeMinistryId } from '../../shared/ministries';
 import { buildAssetMediaUrl, buildSceneFromAsset } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
@@ -34,6 +35,7 @@ interface Props {
   hymnalItems: HymnalMediaItem[];
   onRefreshAssets: () => Promise<void>;
   onUpdateSettings?: (patch: Partial<Settings>) => Promise<void>;
+  onOpenMinistryManager?: () => void;
   onPrepareScene: (scene: ScenePayload) => void;
   onPublishScene: (scene: ScenePayload) => void;
   onPlaySoloAudio: (opts: { assetId: string; mediaUrl: string; title: string }) => void;
@@ -122,6 +124,7 @@ export const MultimediaView: React.FC<Props> = ({
   hymnalItems,
   onRefreshAssets,
   onUpdateSettings,
+  onOpenMinistryManager,
   onPrepareScene,
   onPublishScene,
   onPlaySoloAudio,
@@ -132,12 +135,19 @@ export const MultimediaView: React.FC<Props> = ({
   const [filter, setFilter] = useState<FilterType>('all');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [folderFilter, setFolderFilter] = useState<string>('all');
+  const [ministryFilter, setMinistryFilter] = useState<MinistryId | 'all'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'recent'>('name');
   const [busy, setBusy] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; asset: Asset } | null>(null);
+  const [assignModalAsset, setAssignModalAsset] = useState<Asset | null>(null);
+
+  const visibleMinistries = useMemo(
+    () => getVisibleMinistries(settings.customMinistries),
+    [settings.customMinistries]
+  );
 
   const openAssetContextMenu = (e: React.MouseEvent, asset: Asset) => {
     e.preventDefault();
@@ -165,6 +175,13 @@ export const MultimediaView: React.FC<Props> = ({
         icon: '▶',
         label: 'Proyectar ahora',
         onClick: () => onPublishScene(scene),
+      },
+      {
+        id: 'assign-ministry',
+        icon: '🏛',
+        label: `Asignar a ministerio (${findMinistryById(asset.ministry, settings.customMinistries).shortName || 'Culto'})...`,
+        dividerBefore: true,
+        onClick: () => setAssignModalAsset(asset),
       },
     ];
 
@@ -426,6 +443,9 @@ export const MultimediaView: React.FC<Props> = ({
         const ep = (a.externalPath ?? a.managedPath ?? '').toLowerCase();
         if (rp !== target && !ep.startsWith(target)) return false;
       }
+      if (ministryFilter !== 'all') {
+        if (normalizeMinistryId(a.ministry) !== normalizeMinistryId(ministryFilter)) return false;
+      }
       if (q) {
         const hay = `${a.displayName} ${a.relativePath ?? ''} ${a.tags.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -437,7 +457,7 @@ export const MultimediaView: React.FC<Props> = ({
         ? (b.updatedAt || '').localeCompare(a.updatedAt || '')
         : a.displayName.localeCompare(b.displayName, 'es', { numeric: true })
     );
-  }, [mediaAssets, filter, onlyFavorites, folderFilter, search, sortBy]);
+  }, [mediaAssets, filter, onlyFavorites, folderFilter, ministryFilter, search, sortBy]);
 
   const handleAddFolder = async () => {
     setBusy(true);
@@ -472,10 +492,18 @@ export const MultimediaView: React.FC<Props> = ({
   const handleImportFiles = async (mode: 'link' | 'copy') => {
     setBusy(true);
     try {
-      const added = await window.jaProyecciones.importMediaFiles({ mode, category: 'videos' });
+      const added = await window.jaProyecciones.importMediaFiles({
+        mode,
+        category: 'videos',
+        ministry: ministryFilter === 'all' ? 'general' : ministryFilter,
+      });
       if (added.length > 0) {
         await onRefreshAssets();
-        onNotify(`${added.length} archivo(s) ${mode === 'copy' ? 'copiados' : 'vinculados'}.`);
+        const minSuffix =
+          ministryFilter !== 'all'
+            ? ` en ${findMinistryById(ministryFilter, settings.customMinistries).name}`
+            : '';
+        onNotify(`${added.length} archivo(s) ${mode === 'copy' ? 'copiados' : 'vinculados'}${minSuffix}.`);
       }
     } finally {
       setBusy(false);
@@ -559,6 +587,29 @@ export const MultimediaView: React.FC<Props> = ({
           </div>
 
           <div className="row-wrap" style={{ gap: 5 }}>
+            <select
+              className="select"
+              style={{ padding: '4px 7px', fontSize: 11.5, maxWidth: 185 }}
+              value={ministryFilter}
+              onChange={(e) => setMinistryFilter(e.target.value as MinistryId | 'all')}
+              title="Filtrar archivos por ministerio o sección personalizada"
+            >
+              <option value="all">🏛 Todos los ministerios</option>
+              {visibleMinistries.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.icon} {m.name}
+                </option>
+              ))}
+            </select>
+            {onOpenMinistryManager && (
+              <button
+                className="btn btn-xs"
+                onClick={onOpenMinistryManager}
+                title="Crear o administrar ministerios y secciones (MM, MIA, Esc. Sabática, etc.)"
+              >
+                + Sección
+              </button>
+            )}
             {settings.multimediaRoots.length > 0 && (
               <select
                 className="select"
@@ -862,6 +913,64 @@ export const MultimediaView: React.FC<Props> = ({
           items={buildContextMenuItems(contextMenu.asset)}
           onClose={() => setContextMenu(null)}
         />
+      )}
+
+      {assignModalAsset && (
+        <div
+          className="cmdk-backdrop"
+          style={{ alignItems: 'center', padding: 16 }}
+          onClick={() => setAssignModalAsset(null)}
+        >
+          <div
+            className="panel col"
+            style={{ width: '100%', maxWidth: 440, gap: 10, padding: 14 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="between">
+              <strong style={{ fontSize: 13 }}>🏛 Asignar a ministerio / sección</strong>
+              <button className="btn btn-xs" onClick={() => setAssignModalAsset(null)}>
+                ✕
+              </button>
+            </div>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              Archivo: <strong>{assignModalAsset.displayName}</strong>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, maxHeight: 300, overflowY: 'auto' }}>
+              {visibleMinistries.map((m) => {
+                const isCurrent = normalizeMinistryId(assignModalAsset.ministry) === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    className={`btn btn-sm ${isCurrent ? 'btn-active-toggle' : ''}`}
+                    style={{ justifyContent: 'flex-start', borderLeft: `3px solid ${m.color}` }}
+                    onClick={async () => {
+                      await window.jaProyecciones.updateAsset(assignModalAsset.id, { ministry: m.id });
+                      await onRefreshAssets();
+                      setAssignModalAsset(null);
+                      onNotify(`«${assignModalAsset.displayName}» asignado a ${m.icon} ${m.name}.`);
+                    }}
+                  >
+                    <span>{m.icon}</span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {m.shortName || m.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {onOpenMinistryManager && (
+              <button
+                className="btn btn-xs btn-ghost"
+                onClick={() => {
+                  setAssignModalAsset(null);
+                  onOpenMinistryManager();
+                }}
+              >
+                + Crear nuevo ministerio o sección...
+              </button>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

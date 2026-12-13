@@ -25,6 +25,7 @@ import type {
   ScenePayload,
 } from '../shared/types';
 import { DEFAULT_BIBLE_STYLE } from '../shared/utils';
+import { getVisibleMinistries, normalizeMinistryId } from '../shared/ministries';
 import type { JaProyeccionesDatabase } from './database';
 import type { OutputRouter } from './outputRouter';
 import { renderRemoteWebAppHtml } from './remoteWebUi';
@@ -1013,16 +1014,19 @@ export class RemoteControlServer {
 
     if (tab === 'honors') {
       const section = (urlObj.searchParams.get('section') || 'all').toLowerCase();
-      const hiddenIds = new Set(this.deps.db.getSettings().hiddenClubAssetIds ?? []);
-      const allHonorAssets = this.deps.db
+      const settings = this.deps.db.getSettings();
+      const hiddenIds = new Set(settings.hiddenClubAssetIds ?? []);
+      const allAvailableAssets = this.deps.db
         .listAssets()
         .filter(
           (a) =>
-            HONOR_CLUB_CATEGORIES.has(a.category) &&
             !hiddenIds.has(a.id) &&
             a.status === 'available' &&
             (a.mediaType === 'image' || a.mediaType === 'video' || a.mediaType === 'audio')
         );
+      const allHonorAssets = allAvailableAssets.filter((a) =>
+        HONOR_CLUB_CATEGORIES.has(a.category)
+      );
 
       const mapSection = (cat: string): string => {
         if (cat === 'honores-mexico' || cat === 'honores-biblia' || cat === 'musica-ceremonial') return 'honores';
@@ -1058,12 +1062,40 @@ export class RemoteControlServer {
         }));
       counts.plantillas = templates.length;
 
-      const filteredAssets = allHonorAssets
+      // Dynamic church & custom ministries (MM, MIA, Esc. Sabática, custom sections)
+      const BASE_CLUB_IDS = new Set(['general', 'aventureros', 'conquistadores', 'gm', 'ja', 'lj', 'mexico', 'biblia']);
+      const visibleMinistries = getVisibleMinistries(settings.customMinistries);
+      const customSections = visibleMinistries
+        .filter((m) => !BASE_CLUB_IDS.has(m.id))
+        .map((m) => {
+          const assetCount = allAvailableAssets.filter(
+            (a) => normalizeMinistryId(a.ministry) === m.id
+          ).length;
+          const tplCount = templates.filter(
+            (t) => normalizeMinistryId(t.ministry) === m.id
+          ).length;
+          return {
+            id: m.id,
+            label: `${m.icon} ${m.shortName || m.name}`,
+            count: assetCount + tplCount,
+            pinned: Boolean(m.pinnedToSidebar),
+          };
+        })
+        .filter((cs) => cs.pinned || cs.count > 0);
+
+      const isMinistrySection = section.startsWith('min:');
+      const targetMinistryId = isMinistrySection ? normalizeMinistryId(section.slice(4)) : null;
+
+      const filteredAssets = (isMinistrySection ? allAvailableAssets : allHonorAssets)
         .filter((a) => {
-          if (section !== 'all' && section !== 'plantillas' && mapSection(a.category) !== section) {
-            return false;
+          if (isMinistrySection) {
+            if (normalizeMinistryId(a.ministry) !== targetMinistryId) return false;
+          } else {
+            if (section !== 'all' && section !== 'plantillas' && mapSection(a.category) !== section) {
+              return false;
+            }
+            if (section === 'plantillas') return false;
           }
-          if (section === 'plantillas') return false;
           return !q || a.displayName.toLowerCase().includes(q) || a.category.toLowerCase().includes(q);
         })
         .slice(0, 120)
@@ -1072,12 +1104,17 @@ export class RemoteControlServer {
           displayName: a.displayName,
           mediaType: a.mediaType,
           category: a.category,
-          section: mapSection(a.category),
+          section: isMinistrySection ? section : mapSection(a.category),
           hasThumb: a.mediaType === 'image',
         }));
 
-      const filteredTemplates =
-        section === 'plantillas' || section === 'all'
+      const filteredTemplates = isMinistrySection
+        ? templates.filter(
+            (t) =>
+              normalizeMinistryId(t.ministry) === targetMinistryId &&
+              (!q || t.title.toLowerCase().includes(q) || t.body.toLowerCase().includes(q))
+          )
+        : section === 'plantillas' || section === 'all'
           ? templates.filter(
               (t) =>
                 !q ||
@@ -1089,6 +1126,7 @@ export class RemoteControlServer {
       return {
         section,
         counts,
+        customSections,
         assets: filteredAssets,
         templates: filteredTemplates.slice(0, 60),
       };

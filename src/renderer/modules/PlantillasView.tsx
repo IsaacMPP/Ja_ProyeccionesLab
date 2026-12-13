@@ -13,19 +13,24 @@ import type {
   ManualTextSlideData,
   MinistryId,
   ScenePayload,
+  Settings,
 } from '../../shared/types';
 import { MANUAL_TEXTS, MINISTRY_LABELS } from '../../data/catalog';
+import { findMinistryById, getVisibleMinistries, normalizeMinistryId } from '../../shared/ministries';
 import { DEFAULT_BIBLE_STYLE, normalizeSearchText } from '../../shared/utils';
 import { buildAssetMediaUrl, buildSceneFromManualText } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
 
 interface Props {
+  settings: Settings;
   assets: Asset[];
   customTemplates: ManualTextSlideData[];
   initialTab?: 'culto' | 'ideales-umse';
+  initialMinistry?: MinistryId | 'all';
   onRefreshAssets: () => Promise<void>;
   onSaveCustomTemplate: (tpl: ManualTextSlideData) => Promise<ManualTextSlideData>;
   onDeleteCustomTemplate: (id: string) => Promise<void>;
+  onOpenMinistryManager: () => void;
   onPrepareScene: (scene: ScenePayload) => void;
   onPublishScene: (scene: ScenePayload) => void;
   onAddTemplateToProgram?: (tpl: ManualTextSlideData) => void;
@@ -117,24 +122,16 @@ const STARTER_TEMPLATES: (ManualTextSlideData & { id: string })[] = [
   },
 ];
 
-const CLUB_FILTERS: { id: MinistryId | 'all'; label: string }[] = [
-  { id: 'all', label: 'Todos' },
-  { id: 'general', label: 'General / Culto' },
-  { id: 'aventureros', label: 'Aventureros' },
-  { id: 'conquistadores', label: 'Conquistadores' },
-  { id: 'gm', label: 'Guías Mayores' },
-  { id: 'ja', label: 'Jóvenes (JA)' },
-  { id: 'mexico', label: 'México' },
-  { id: 'biblia', label: 'Biblia' },
-];
-
 export const PlantillasView: React.FC<Props> = ({
+  settings,
   assets,
   customTemplates,
   initialTab = 'culto',
+  initialMinistry = 'all',
   onRefreshAssets,
   onSaveCustomTemplate,
   onDeleteCustomTemplate,
+  onOpenMinistryManager,
   onPrepareScene,
   onPublishScene,
   onAddTemplateToProgram,
@@ -142,14 +139,23 @@ export const PlantillasView: React.FC<Props> = ({
   onNotify,
 }) => {
   const [sectionTab, setSectionTab] = useState<'culto' | 'ideales-umse'>(initialTab);
-  const [categoryFilter, setCategoryFilter] = useState<MinistryId | 'all'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<MinistryId | 'all'>(initialMinistry);
   const [search, setSearch] = useState('');
   const [editingTpl, setEditingTpl] = useState<ManualTextSlideData | null>(null);
   const [editingIsBuiltIn, setEditingIsBuiltIn] = useState(false);
 
+  const visibleMinistries = useMemo(
+    () => getVisibleMinistries(settings.customMinistries),
+    [settings.customMinistries]
+  );
+
   useEffect(() => {
     setSectionTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    setCategoryFilter(initialMinistry);
+  }, [initialMinistry]);
 
   const backgroundImages = useMemo(
     () => assets.filter((a) => a.mediaType === 'image' && a.status === 'available'),
@@ -244,15 +250,18 @@ export const PlantillasView: React.FC<Props> = ({
 
   const openNewTemplate = () => {
     const isIdealTab = sectionTab === 'ideales-umse';
+    const targetMinistryId = categoryFilter === 'all' ? 'general' : categoryFilter;
+    const minObj = findMinistryById(targetMinistryId, settings.customMinistries);
     const fresh: ManualTextSlideData = {
       id: `${isIdealTab ? 'ideal' : 'tpl'}-${Date.now()}`,
       kind: isIdealTab ? 'ideal' : 'template',
-      title: isIdealTab ? 'Nuevo texto de ideal' : 'Nueva plantilla',
+      title: isIdealTab ? 'Nuevo texto de ideal' : `Nueva plantilla (${minObj.shortName || minObj.name})`,
       subtitle: '',
       body: isIdealTab
         ? 'Escribe aquí el Voto, Ley, Lema o Blanco...'
         : 'Escribe aquí el mensaje, anuncio o título para proyectar...',
-      ministry: categoryFilter === 'all' ? 'general' : categoryFilter,
+      ministry: minObj.id,
+      accentColor: minObj.color,
       sourcePages: [],
       pinnedToClub: false,
       style: {
@@ -404,16 +413,32 @@ export const PlantillasView: React.FC<Props> = ({
           </div>
 
           <div className="segmented" style={{ flexWrap: 'wrap', padding: 1 }}>
-            {CLUB_FILTERS.map((c) => (
+            <button
+              className={`segmented-btn ${categoryFilter === 'all' ? 'active' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 11 }}
+              onClick={() => setCategoryFilter('all')}
+            >
+              Todos
+            </button>
+            {visibleMinistries.map((m) => (
               <button
-                key={c.id}
-                className={`segmented-btn ${categoryFilter === c.id ? 'active' : ''}`}
+                key={m.id}
+                className={`segmented-btn ${normalizeMinistryId(categoryFilter) === m.id ? 'active' : ''}`}
                 style={{ padding: '3px 7px', fontSize: 11 }}
-                onClick={() => setCategoryFilter(c.id)}
+                onClick={() => setCategoryFilter(m.id)}
+                title={m.name}
               >
-                {c.label}
+                {m.icon} {m.shortName || m.name}
               </button>
             ))}
+            <button
+              className="segmented-btn"
+              style={{ padding: '3px 7px', fontSize: 11, color: 'var(--accent-gold)' }}
+              onClick={onOpenMinistryManager}
+              title="Crear, renombrar o fijar secciones y ministerios (MM, MIA, Esc. Sabática, etc.)"
+            >
+              + Sección
+            </button>
           </div>
         </div>
       </div>
@@ -636,19 +661,20 @@ export const PlantillasView: React.FC<Props> = ({
 
               <div className="row" style={{ gap: 8 }}>
                 <div className="col" style={{ gap: 4, flex: 1 }}>
-                  <label style={{ fontSize: 11, fontWeight: 700 }}>Club / Categoría</label>
+                  <label style={{ fontSize: 11, fontWeight: 700 }}>Ministerio / Sección</label>
                   <select
                     className="select"
-                    value={editingTpl.ministry ?? 'general'}
-                    onChange={(e) => updateDraft({ ministry: e.target.value as MinistryId })}
+                    value={normalizeMinistryId(editingTpl.ministry)}
+                    onChange={(e) => {
+                      const picked = findMinistryById(e.target.value, settings.customMinistries);
+                      updateDraft({ ministry: picked.id, accentColor: picked.color });
+                    }}
                   >
-                    <option value="general">Culto / Anuncios / General</option>
-                    <option value="aventureros">Aventureros</option>
-                    <option value="conquistadores">Conquistadores</option>
-                    <option value="gm">Guías Mayores</option>
-                    <option value="ja">Jóvenes Adventistas (JA)</option>
-                    <option value="mexico">México / Patria</option>
-                    <option value="biblia">Biblia</option>
+                    {visibleMinistries.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.icon} {m.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 16, fontSize: 12, cursor: 'pointer' }}>

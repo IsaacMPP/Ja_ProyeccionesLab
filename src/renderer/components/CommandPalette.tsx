@@ -17,6 +17,7 @@ import type {
   Slide,
 } from '../../shared/types';
 import { DEFAULT_BIBLE_STYLE, normalizeSearchText } from '../../shared/utils';
+import { findMinistryById } from '../../shared/ministries';
 import {
   buildAssetMediaUrl,
   buildHymnalMediaUrl,
@@ -231,20 +232,27 @@ export const CommandPalette: React.FC<Props> = ({
       });
     }
 
-    // 4. Assets (Videos, Images, Audio, PDFs, Honors)
+    // 4. Assets (Videos, Images, Audio, PDFs, Honors, Custom Ministries)
     const assetMatches = assets
       .filter((a) => a.status === 'available')
-      .filter((a) => !norm || normalizeSearchText(`${a.displayName} ${a.category} ${a.tags.join(' ')}`).includes(norm))
+      .filter((a) => {
+        if (!norm) return true;
+        const min = findMinistryById(a.ministry, settings.customMinistries);
+        return normalizeSearchText(
+          `${a.displayName} ${a.category} ${a.tags.join(' ')} ${min.name} ${min.shortName ?? ''}`
+        ).includes(norm);
+      })
       .slice(0, norm ? 8 : 3);
     for (const a of assetMatches) {
       const icon =
         a.mediaType === 'video' ? '🎬' : a.mediaType === 'audio' ? '🔊' : a.mediaType === 'pdf' ? '📄' : '🖼';
+      const min = findMinistryById(a.ministry, settings.customMinistries);
       list.push({
         id: `ast-${a.id}`,
         icon,
         badge: a.mediaType.toUpperCase(),
         title: a.displayName,
-        subtitle: a.category,
+        subtitle: a.ministry && a.ministry !== 'general' ? `${min.icon} ${min.name}` : a.category,
         scene: buildSceneFromAsset(a, settings.defaultAspectFit),
         soloAudio:
           a.mediaType === 'audio' || a.mediaType === 'video'
@@ -274,16 +282,23 @@ export const CommandPalette: React.FC<Props> = ({
 
     const tplMatches = customTemplates
       .filter((t) => !t.hidden)
-      .filter((t) => !norm || normalizeSearchText(`${t.title} ${t.body}`).includes(norm))
+      .filter((t) => {
+        if (!norm) return true;
+        const min = findMinistryById(t.ministry, settings.customMinistries);
+        return normalizeSearchText(
+          `${t.title} ${t.body} ${min.name} ${min.shortName ?? ''}`
+        ).includes(norm);
+      })
       .slice(0, norm ? 4 : 2);
     for (const t of tplMatches) {
+      const min = findMinistryById(t.ministry, settings.customMinistries);
       list.push({
         id: `tpl-${t.id ?? t.title}`,
-        icon: '🎨',
-        badge: 'Plantilla',
+        icon: min.icon || '🎨',
+        badge: min.shortName || 'Plantilla',
         title: t.title,
         subtitle: t.body.slice(0, 90),
-        scene: buildSceneFromManualText(t),
+        scene: buildSceneFromManualText({ ...t, accentColor: t.accentColor ?? min.color }),
       });
     }
 

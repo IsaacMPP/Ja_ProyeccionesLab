@@ -13,6 +13,8 @@ import type {
   HymnalMediaItem,
   LiveState,
   ManualTextSlideData,
+  MinistryId,
+  MinistrySection,
   ModuleId,
   OperationProgress,
   Playlist,
@@ -26,6 +28,12 @@ import type {
 } from '../shared/types';
 import { createDefaultSettings, isEditableElement } from '../shared/utils';
 import { matchesShortcut } from '../shared/shortcuts';
+import {
+  getPinnedMinistries,
+  normalizeMinistryId,
+  resolveMinistries,
+  upsertMinistry,
+} from '../shared/ministries';
 import { buildAssetMediaUrl, buildHymnalMediaUrl, buildSceneFromCue } from './sceneBuilder';
 import type { DragItemPayload } from './dragPayload';
 import { MonitorsAndOutputsBar, type StageSizePreset } from './components/MonitorsAndOutputsBar';
@@ -34,6 +42,8 @@ import { SoloAudioController } from './components/SoloAudioController';
 import { SoloAudioFooterBar } from './components/SoloAudioFooterBar';
 import { RemoteControlPanel } from './components/RemoteControlPanel';
 import { CommandPalette } from './components/CommandPalette';
+import { MinistryManagerModal } from './components/MinistryManagerModal';
+import { MinistryWorkspaceView } from './modules/MinistryWorkspaceView';
 
 import { BibliaView } from './modules/BibliaView';
 import { HimnarioView } from './modules/HimnarioView';
@@ -59,7 +69,7 @@ const LIVE_MODULES: { id: ModuleId; label: string; icon: string }[] = [
   { id: 'himnario', label: 'Himnario', icon: '🎵' },
   { id: 'multimedia', label: 'Multimedia', icon: '🎬' },
   { id: 'plantillas', label: 'Plantillas', icon: '🎨' },
-  { id: 'ideales', label: 'Clubes e Ideales', icon: '⚜' },
+  { id: 'ideales', label: 'Clubes y Ministerios', icon: '⚜' },
   { id: 'presentaciones', label: 'Presentaciones', icon: '🖥' },
   { id: 'youtube', label: 'YouTube', icon: '▶' },
 ];
@@ -135,6 +145,9 @@ export const App: React.FC = () => {
   const [uiZoom, setUiZoom] = useState<number>(loadInitialZoom);
   const [queueTab, setQueueTab] = useState<'programa' | 'lista'>('programa');
   const [plantillasTab, setPlantillasTab] = useState<'culto' | 'ideales-umse'>('culto');
+  const [plantillasMinistry, setPlantillasMinistry] = useState<MinistryId | 'all'>('all');
+  const [activePinnedMinistryId, setActivePinnedMinistryId] = useState<string | null>(null);
+  const [ministryManagerOpen, setMinistryManagerOpen] = useState(false);
   const [manualPage, setManualPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const [osFileDragActive, setOsFileDragActive] = useState(false);
@@ -833,6 +846,59 @@ export const App: React.FC = () => {
     );
   }
 
+  const openModule = useCallback((mod: ModuleId) => {
+    setActivePinnedMinistryId(null);
+    setActiveModule(mod);
+  }, []);
+
+  const pinnedMinistries = useMemo(
+    () => getPinnedMinistries(settings.customMinistries),
+    [settings.customMinistries]
+  );
+
+  const activePinnedMinistry = useMemo(
+    () =>
+      activePinnedMinistryId
+        ? pinnedMinistries.find((m) => m.id === activePinnedMinistryId) ?? null
+        : null,
+    [activePinnedMinistryId, pinnedMinistries]
+  );
+
+  const handleReassignDeletedMinistry = useCallback(
+    async (deletedMinistryId: string) => {
+      const normDel = normalizeMinistryId(deletedMinistryId);
+      const affectedAssets = assets.filter((a) => normalizeMinistryId(a.ministry) === normDel);
+      for (const a of affectedAssets) {
+        await window.jaProyecciones.updateAsset(a.id, { ministry: 'general' });
+      }
+      const affectedTpls = customTemplates.filter(
+        (t) => normalizeMinistryId(t.ministry) === normDel
+      );
+      for (const t of affectedTpls) {
+        await window.jaProyecciones.saveCustomTemplate({ ...t, ministry: 'general' });
+      }
+      if (affectedAssets.length > 0) setAssets(await window.jaProyecciones.listAssets());
+      if (affectedTpls.length > 0) {
+        setCustomTemplates(await window.jaProyecciones.listCustomTemplates());
+      }
+      if (activePinnedMinistryId === deletedMinistryId) setActivePinnedMinistryId(null);
+    },
+    [assets, customTemplates, activePinnedMinistryId]
+  );
+
+  const handleUnpinMinistry = useCallback(
+    async (m: MinistrySection) => {
+      const next = upsertMinistry(resolveMinistries(settings.customMinistries), {
+        ...m,
+        pinnedToSidebar: false,
+      });
+      setSettings(await window.jaProyecciones.updateSettings({ customMinistries: next }));
+      if (activePinnedMinistryId === m.id) setActivePinnedMinistryId(null);
+      notify(`«${m.name}» quitado de la barra lateral.`);
+    },
+    [settings.customMinistries, activePinnedMinistryId, notify]
+  );
+
   const physicalOutputs = liveState.outputs.filter(
     (o) => !o.isLocalProgram && o.role !== 'operator' && o.connected
   );
@@ -1066,8 +1132,8 @@ export const App: React.FC = () => {
             LIVE_MODULES.map((m) => (
               <button
                 key={m.id}
-                className={`nav-item ${activeModule === m.id ? 'active' : ''}`}
-                onClick={() => setActiveModule(m.id)}
+                className={`nav-item ${!activePinnedMinistry && activeModule === m.id ? 'active' : ''}`}
+                onClick={() => openModule(m.id)}
                 title={m.label}
               >
                 <span className="nav-item-icon">{m.icon}</span>
@@ -1083,6 +1149,43 @@ export const App: React.FC = () => {
               </button>
             ))}
 
+          {/* Pinned Ministries Section (User-Editable Sidebar Shortcuts: MM, MIA, ES, Custom...) */}
+          {!sidebarCollapsed && (
+            <div
+              className="nav-section-label"
+              onClick={() => setMinistryManagerOpen(true)}
+              title="Crear o fijar ministerios en la barra lateral"
+            >
+              <span>Ministerios</span>
+              <span style={{ color: 'var(--accent-gold)', fontWeight: 700 }}>+ ⚙</span>
+            </div>
+          )}
+          {pinnedMinistries.map((pm) => (
+            <button
+              key={pm.id}
+              className={`nav-item ${activePinnedMinistry?.id === pm.id ? 'active' : ''}`}
+              style={{ borderLeftColor: activePinnedMinistry?.id === pm.id ? pm.color : undefined }}
+              onClick={() => setActivePinnedMinistryId(pm.id)}
+              title={`${pm.name} (fijado)`}
+            >
+              <span className="nav-item-icon">{pm.icon}</span>
+              {!sidebarCollapsed && (
+                <span className="nav-item-text">{pm.shortName || pm.name}</span>
+              )}
+            </button>
+          ))}
+          {!sidebarCollapsed && pinnedMinistries.length === 0 && (
+            <button
+              className="nav-item"
+              style={{ opacity: 0.78, fontSize: 11.5 }}
+              onClick={() => setMinistryManagerOpen(true)}
+              title="Fijar MM, MIA, Escuela Sabática o crear secciones personalizadas"
+            >
+              <span className="nav-item-icon">📌</span>
+              <span className="nav-item-text">Fijar ministerio...</span>
+            </button>
+          )}
+
           {!sidebarCollapsed && (
             <div className="nav-section-label" onClick={() => setToolsGroupOpen((v) => !v)}>
               <span>Herramientas</span>
@@ -1093,8 +1196,8 @@ export const App: React.FC = () => {
             TOOLS_MODULES.map((m) => (
               <button
                 key={m.id}
-                className={`nav-item ${activeModule === m.id ? 'active' : ''}`}
-                onClick={() => setActiveModule(m.id)}
+                className={`nav-item ${!activePinnedMinistry && activeModule === m.id ? 'active' : ''}`}
+                onClick={() => openModule(m.id)}
                 title={m.label}
               >
                 <span className="nav-item-icon">{m.icon}</span>
@@ -1115,8 +1218,8 @@ export const App: React.FC = () => {
             YOUTH_MODULES.map((m) => (
               <button
                 key={m.id}
-                className={`nav-item ${activeModule === m.id ? 'active' : ''}`}
-                onClick={() => setActiveModule(m.id)}
+                className={`nav-item ${!activePinnedMinistry && activeModule === m.id ? 'active' : ''}`}
+                onClick={() => openModule(m.id)}
                 title={m.label}
               >
                 <span className="nav-item-icon">{m.icon}</span>
@@ -1126,7 +1229,7 @@ export const App: React.FC = () => {
 
           {sidebarCollapsed && (
             <button
-              className={`nav-item ${YOUTH_MODULES.some((y) => y.id === activeModule) ? 'active' : ''}`}
+              className={`nav-item ${!activePinnedMinistry && YOUTH_MODULES.some((y) => y.id === activeModule) ? 'active' : ''}`}
               onClick={() => {
                 setSidebarCollapsed(false);
                 setYouthGroupOpen(true);
@@ -1139,8 +1242,8 @@ export const App: React.FC = () => {
 
           {!sidebarCollapsed && <div className="nav-section-label">Sistema</div>}
           <button
-            className={`nav-item ${activeModule === 'inicio' ? 'active' : ''}`}
-            onClick={() => setActiveModule('inicio')}
+            className={`nav-item ${!activePinnedMinistry && activeModule === 'inicio' ? 'active' : ''}`}
+            onClick={() => openModule('inicio')}
             title="Inicio"
           >
             <span className="nav-item-icon">🏠</span>
@@ -1171,9 +1274,74 @@ export const App: React.FC = () => {
         <div className="center-workspace-col">
           <main
             className={`module-viewport ${
-              STICKY_SHELL_MODULES.has(activeModule) ? 'is-sticky-shell' : 'is-scrollable-view'
+              activePinnedMinistry || STICKY_SHELL_MODULES.has(activeModule)
+                ? 'is-sticky-shell'
+                : 'is-scrollable-view'
             }`}
           >
+          {activePinnedMinistry ? (
+            <MinistryWorkspaceView
+              ministry={activePinnedMinistry}
+              settings={settings}
+              assets={assets}
+              customTemplates={customTemplates}
+              onRefreshAssets={async () => setAssets(await window.jaProyecciones.listAssets())}
+              onSaveCustomTemplate={async (tpl) => {
+                const saved = await window.jaProyecciones.saveCustomTemplate(tpl);
+                setCustomTemplates(await window.jaProyecciones.listCustomTemplates());
+                return saved;
+              }}
+              onOpenMinistryManager={() => setMinistryManagerOpen(true)}
+              onUnpinMinistry={handleUnpinMinistry}
+              onOpenPlantillasForMinistry={(mId) => {
+                setActivePinnedMinistryId(null);
+                setPlantillasTab('culto');
+                setPlantillasMinistry(mId);
+                setActiveModule('plantillas');
+              }}
+              onPrepareScene={handlePrepareScene}
+              onPublishScene={handlePublishScene}
+              onPlaySoloAudio={({ assetId, mediaUrl, title }) => {
+                void window.jaProyecciones.controlSoloAudio({
+                  action: 'load',
+                  assetId,
+                  mediaUrl,
+                  title,
+                });
+                notify(`Solo audio: ${title}`);
+              }}
+              onAddAssetToProgram={(asset) =>
+                void appendCueToActiveProgram({
+                  title: asset.displayName,
+                  type: asset.mediaType === 'audio' ? 'audio' : 'asset',
+                  assetId: asset.id,
+                  advancePolicy: 'manual',
+                  enabled: true,
+                })
+              }
+              onAddAssetToPlaylist={(asset, audioOnly) =>
+                void appendToActivePlaylist({
+                  id: `pl-ast-${asset.id}-${Date.now()}`,
+                  title: asset.displayName,
+                  kind: asset.mediaType === 'audio' ? 'audio' : 'video',
+                  assetId: asset.id,
+                  mediaUrl: buildAssetMediaUrl(asset.id),
+                  audioOnly: Boolean(audioOnly || asset.mediaType === 'audio'),
+                })
+              }
+              onAddTemplateToProgram={(tpl) =>
+                void appendCueToActiveProgram({
+                  title: tpl.title,
+                  type: 'text',
+                  manualText: tpl,
+                  advancePolicy: 'manual',
+                  enabled: true,
+                })
+              }
+              onNotify={notify}
+            />
+          ) : (
+            <>
           {activeModule === 'biblia' && (
             <BibliaView
               liveState={liveState}
@@ -1316,6 +1484,7 @@ export const App: React.FC = () => {
               onUpdateSettings={async (patch) => {
                 setSettings(await window.jaProyecciones.updateSettings(patch));
               }}
+              onOpenMinistryManager={() => setMinistryManagerOpen(true)}
               onPrepareScene={handlePrepareScene}
               onPublishScene={handlePublishScene}
               onPlaySoloAudio={({ assetId, mediaUrl, title }) => {
@@ -1466,9 +1635,11 @@ export const App: React.FC = () => {
 
           {activeModule === 'plantillas' && (
             <PlantillasView
+              settings={settings}
               assets={assets}
               customTemplates={customTemplates}
               initialTab={plantillasTab}
+              initialMinistry={plantillasMinistry}
               onRefreshAssets={async () => setAssets(await window.jaProyecciones.listAssets())}
               onSaveCustomTemplate={async (tpl) => {
                 const saved = await window.jaProyecciones.saveCustomTemplate(tpl);
@@ -1479,6 +1650,7 @@ export const App: React.FC = () => {
                 await window.jaProyecciones.deleteCustomTemplate(id);
                 setCustomTemplates(await window.jaProyecciones.listCustomTemplates());
               }}
+              onOpenMinistryManager={() => setMinistryManagerOpen(true)}
               onPrepareScene={handlePrepareScene}
               onPublishScene={handlePublishScene}
               onAddTemplateToProgram={(tpl) =>
@@ -1541,6 +1713,7 @@ export const App: React.FC = () => {
                 setPlantillasTab('ideales-umse');
                 setActiveModule('plantillas');
               }}
+              onOpenMinistryManager={() => setMinistryManagerOpen(true)}
               onNotify={notify}
             />
           )}
@@ -1656,6 +1829,8 @@ export const App: React.FC = () => {
               onRefreshAll={loadAll}
               onNotify={notify}
             />
+          )}
+            </>
           )}
         </main>
         </div>
@@ -1836,6 +2011,18 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      <MinistryManagerModal
+        open={ministryManagerOpen}
+        onClose={() => setMinistryManagerOpen(false)}
+        settings={settings}
+        onUpdateSettings={async (patch) => {
+          setSettings(await window.jaProyecciones.updateSettings(patch));
+        }}
+        onReassignDeletedMinistry={handleReassignDeletedMinistry}
+        onSelectPinnedMinistry={(mId) => setActivePinnedMinistryId(mId)}
+        onNotify={notify}
+      />
 
       {toast && <div className="toast-pill">{toast}</div>}
     </div>

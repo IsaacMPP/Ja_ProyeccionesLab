@@ -1366,6 +1366,7 @@ export function renderRemoteWebAppHtml(appVersion: string): string {
         { k: 'guias-mayores', label: 'Guías Mayores', n: c['guias-mayores'] || 0 },
         { k: 'ja-lj', label: 'JA / LJ', n: c['ja-lj'] || 0 },
         { k: 'plantillas', label: '🎨 Plantillas', n: c.plantillas || 0 },
+        ...(data.customSections || []).map((cs) => ({ k: 'min:' + cs.id, label: cs.label, n: cs.count || 0 })),
         { k: 'all', label: 'Todos', n: c.all || 0 },
       ];
 

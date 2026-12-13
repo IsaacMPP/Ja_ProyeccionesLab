@@ -18,6 +18,7 @@ import type {
   Settings,
 } from '../../shared/types';
 import { MINISTRY_LABELS } from '../../data/catalog';
+import { findMinistryById, getVisibleMinistries, normalizeMinistryId } from '../../shared/ministries';
 import { normalizeSearchText } from '../../shared/utils';
 import { buildAssetMediaUrl, buildSceneFromAsset, buildSceneFromManualText } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
@@ -35,31 +36,11 @@ interface Props {
   onAddIdealToProgram?: (tpl: ManualTextSlideData) => void;
   onAddAssetToProgram?: (asset: Asset) => void;
   onOpenPlantillasIdeales: () => void;
+  onOpenMinistryManager?: () => void;
   onNotify: (msg: string) => void;
 }
 
-const CLUB_TABS: { id: MinistryId | 'all'; label: string; icon: string }[] = [
-  { id: 'all', label: 'Todos los clubes', icon: '⚜' },
-  { id: 'aventureros', label: 'Aventureros', icon: '🌟' },
-  { id: 'conquistadores', label: 'Conquistadores', icon: '🔺' },
-  { id: 'gm', label: 'Guías Mayores', icon: '🛡' },
-  { id: 'ja', label: 'Jóvenes (JA)', icon: '🌍' },
-  { id: 'mexico', label: 'México / Patria', icon: '🇲🇽' },
-  { id: 'biblia', label: 'Biblia', icon: '📖' },
-  { id: 'general', label: 'Ceremonias / Audio', icon: '🎖' },
-];
-
-const CLUB_ORDER: MinistryId[] = [
-  'aventureros',
-  'conquistadores',
-  'gm',
-  'ja',
-  'mexico',
-  'biblia',
-  'general',
-];
-
-const CATEGORY_FOR_CLUB: Record<MinistryId, Asset['category']> = {
+const CATEGORY_FOR_CLUB: Partial<Record<MinistryId, Asset['category']>> = {
   aventureros: 'aventureros',
   conquistadores: 'conquistadores',
   gm: 'guias-mayores',
@@ -71,9 +52,7 @@ const CATEGORY_FOR_CLUB: Record<MinistryId, Asset['category']> = {
 };
 
 function getClubBucket(m?: MinistryId): MinistryId {
-  if (!m) return 'general';
-  if (m === 'lj') return 'ja';
-  return m;
+  return normalizeMinistryId(m);
 }
 
 function getNaturalClubWeight(asset: Asset): number {
@@ -115,6 +94,7 @@ export const IdealesView: React.FC<Props> = ({
   onAddIdealToProgram,
   onAddAssetToProgram,
   onOpenPlantillasIdeales,
+  onOpenMinistryManager,
   onNotify,
 }) => {
   const [clubFilter, setClubFilter] = useState<MinistryId | 'all'>('aventureros');
@@ -125,10 +105,15 @@ export const IdealesView: React.FC<Props> = ({
   const [renamingAsset, setRenamingAsset] = useState<Asset | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
+  const visibleMinistries = useMemo(
+    () => getVisibleMinistries(settings.customMinistries),
+    [settings.customMinistries]
+  );
+
   const hiddenIds = useMemo(() => new Set(settings.hiddenClubAssetIds ?? []), [settings.hiddenClubAssetIds]);
   const clubOrders = useMemo(() => settings.clubAssetOrder ?? {}, [settings.clubAssetOrder]);
 
-  // All club assets (catalog + user-added club images/videos/audios)
+  // All club & ministry assets (catalog + user-added club/ministry images/videos/audios)
   const allClubAssets = useMemo(
     () =>
       assets.filter(
@@ -141,7 +126,8 @@ export const IdealesView: React.FC<Props> = ({
           a.category === 'ja-lj' ||
           a.category === 'honores-mexico' ||
           a.category === 'honores-biblia' ||
-          a.category === 'musica-ceremonial'
+          a.category === 'musica-ceremonial' ||
+          (Boolean(a.ministry) && normalizeMinistryId(a.ministry) !== 'general')
       ),
     [assets]
   );
@@ -175,9 +161,11 @@ export const IdealesView: React.FC<Props> = ({
 
   const clubsBoard = useMemo(() => {
     const q = normalizeSearchText(search);
-    const targetClubs = clubFilter === 'all' ? CLUB_ORDER : [clubFilter];
+    const targetClubs =
+      clubFilter === 'all' ? visibleMinistries.map((m) => m.id) : [clubFilter];
 
     return targetClubs.map((clubKey) => {
+      const minInfo = findMinistryById(clubKey, settings.customMinistries);
       const matchingAssets = allClubAssets.filter((a) => {
         if (hiddenIds.has(a.id)) return false;
         if (getClubBucket(a.ministry) !== clubKey) return false;
@@ -201,23 +189,24 @@ export const IdealesView: React.FC<Props> = ({
 
       return {
         clubKey,
-        label: MINISTRY_LABELS[clubKey] ?? clubKey,
+        label: minInfo?.name ?? MINISTRY_LABELS[clubKey] ?? clubKey,
         availableAssets,
         pendingAssets,
         pinnedTexts,
       };
     });
-  }, [allClubAssets, hiddenIds, clubOrders, pinnedTextTemplates, clubFilter, search]);
+  }, [allClubAssets, hiddenIds, clubOrders, pinnedTextTemplates, clubFilter, search, visibleMinistries, settings.customMinistries]);
 
   const handleAddFilesToClub = async (club: MinistryId) => {
+    const minInfo = findMinistryById(club, settings.customMinistries);
     const added = await window.jaProyecciones.importMediaFiles({
       mode: 'link',
-      category: CATEGORY_FOR_CLUB[club] ?? 'ja-lj',
+      category: CATEGORY_FOR_CLUB[club] ?? 'videos',
       ministry: club,
     });
     if (added.length > 0) {
       await onRefreshAssets();
-      onNotify(`${added.length} archivo(s) agregados a ${MINISTRY_LABELS[club] ?? club}.`);
+      onNotify(`${added.length} archivo(s) agregados a ${minInfo.name}.`);
     }
   };
 
@@ -419,11 +408,11 @@ export const IdealesView: React.FC<Props> = ({
                 style={{ padding: '3px 6px', fontSize: 11 }}
                 value={clubKey}
                 onChange={(e) => void handleMoveAssetToClub(asset, e.target.value as MinistryId)}
-                title="Mover a otro club"
+                title="Mover a otro club o ministerio"
               >
-                {CLUB_ORDER.map((c) => (
-                  <option key={c} value={c}>
-                    Club: {MINISTRY_LABELS[c] ?? c}
+                {visibleMinistries.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.icon} {m.name}
                   </option>
                 ))}
               </select>
@@ -596,18 +585,36 @@ export const IdealesView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Clean Single-Row Club Selector */}
+        {/* Clean Dynamic Ministry & Club Selector */}
         <div className="segmented" style={{ flexWrap: 'wrap' }}>
-          {CLUB_TABS.map((t) => (
+          <button
+            className={`segmented-btn ${clubFilter === 'all' ? 'active' : ''}`}
+            style={{ padding: '4px 9px', fontSize: 11.5 }}
+            onClick={() => setClubFilter('all')}
+          >
+            ⚜ Todos
+          </button>
+          {visibleMinistries.map((m) => (
             <button
-              key={t.id}
-              className={`segmented-btn ${clubFilter === t.id ? 'active' : ''}`}
+              key={m.id}
+              className={`segmented-btn ${clubFilter === m.id ? 'active' : ''}`}
               style={{ padding: '4px 9px', fontSize: 11.5 }}
-              onClick={() => setClubFilter(t.id)}
+              onClick={() => setClubFilter(m.id)}
+              title={m.name}
             >
-              {t.icon} {t.label}
+              {m.icon} {m.shortName || m.name}
             </button>
           ))}
+          {onOpenMinistryManager && (
+            <button
+              className="segmented-btn"
+              style={{ padding: '4px 9px', fontSize: 11.5, color: 'var(--accent-gold)' }}
+              onClick={onOpenMinistryManager}
+              title="Crear, editar o fijar ministerios en la barra lateral"
+            >
+              + Ministerio
+            </button>
+          )}
         </div>
       </div>
 

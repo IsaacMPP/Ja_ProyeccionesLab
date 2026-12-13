@@ -568,7 +568,7 @@ export const CLUB_LABELS: Record<ClubId, string> = {
   aventureros: 'Aventureros',
 };
 
-export const MINISTRY_LABELS: Record<MinistryId, string> = {
+export const MINISTRY_LABELS: Record<string, string> = {
   mexico: 'Bandera de México',
   biblia: 'Biblia',
   ja: 'Jóvenes Adventistas',
@@ -576,7 +576,14 @@ export const MINISTRY_LABELS: Record<MinistryId, string> = {
   gm: 'Guías Mayores',
   conquistadores: 'Conquistadores',
   aventureros: 'Aventureros',
-  general: 'General',
+  mm: 'Ministerio de la Mujer (MM)',
+  mia: 'Ministerio Infantil (MIA)',
+  'escuela-sabatica': 'Escuela Sabática',
+  mayordomia: 'Mayordomía',
+  'ministerio-personal': 'Ministerio Personal',
+  familia: 'Ministerio de la Familia',
+  musica: 'Ministerio de Música',
+  general: 'Culto Divino / General',
 };
 
 /** Investidura & Imposición presentation order: LJ -> GM -> Conquistadores -> Aventureros (pp. 12, 28–29) */

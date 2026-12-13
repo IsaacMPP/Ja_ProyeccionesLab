@@ -2,7 +2,7 @@
 // JA PROYECCIONES LAB — Shared Domain Types & Contracts (Rev. 1.0)
 // =============================================================================
 
-export type MinistryId =
+export type BuiltInMinistryId =
   | 'mexico'
   | 'biblia'
   | 'ja'
@@ -10,7 +10,29 @@ export type MinistryId =
   | 'gm'
   | 'conquistadores'
   | 'aventureros'
-  | 'general';
+  | 'general'
+  | 'mm'
+  | 'mia'
+  | 'escuela-sabatica'
+  | 'mayordomia'
+  | 'ministerio-personal'
+  | 'familia'
+  | 'musica';
+
+/** Extensible church ministry or custom section ID (built-in or user-created) */
+export type MinistryId = BuiltInMinistryId | (string & {});
+
+export interface MinistrySection {
+  id: MinistryId;
+  name: string;
+  shortName?: string;
+  icon: string;
+  color: string;
+  isBuiltIn?: boolean;
+  pinnedToSidebar?: boolean;
+  hidden?: boolean;
+  order: number;
+}
 
 export type ClubId = 'lj' | 'gm' | 'conquistadores' | 'aventureros';
 
@@ -139,6 +161,8 @@ export interface ManualTextSlideData {
   body: string;
   footer?: string;
   ministry?: MinistryId;
+  /** Optional custom accent bar color (inherited from MinistrySection) */
+  accentColor?: string;
   /** Distinguishes reusable visual templates ('template') from club ideals ('ideal') */
   kind?: 'ideal' | 'template';
   /** Club ideal sub-classification (Voto, Ley, Lema, Blanco, Himno, Ceremonia) */
@@ -577,6 +601,8 @@ export interface Settings {
   /** Persisted active Bible theme ID & snapshot so BG/typography survive restarts and apply on Mobile Remote */
   activeBibleStyleId?: string | null;
   activeBibleStyle?: BibleStyleConfig | null;
+  /** Editable catalog of church ministries & custom sections (MM, MIA, ES, JA, custom, sidebar pins) */
+  customMinistries?: MinistrySection[];
 }
 
 export type RemoteControlMode = 'operator' | 'preacher';
