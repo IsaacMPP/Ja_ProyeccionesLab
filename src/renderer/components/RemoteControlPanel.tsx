@@ -78,15 +78,17 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
     <div className="col" style={{ gap: 12 }}>
       {/* Header / Power Toggle */}
       <div
-        className="panel between"
+        className="panel"
         style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
           gap: 12,
-          flexWrap: 'wrap',
           borderColor: status.running ? 'rgba(16, 185, 129, 0.55)' : undefined,
         }}
       >
-        <div className="col" style={{ gap: 3, minWidth: 0 }}>
-          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="col" style={{ gap: 3, minWidth: 0, flex: 1 }}>
+          <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <strong style={{ fontSize: 14 }}>📱 Control Remoto Web (Wi-Fi Local)</strong>
             <span className={`badge ${status.running ? 'badge-live' : ''}`}>
               {status.running
@@ -99,7 +101,7 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
           </span>
         </div>
 
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
           <button
             className={`btn btn-sm ${status.running ? 'btn-danger' : 'btn-primary'}`}
             disabled={busy}
@@ -112,7 +114,7 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
               )
             }
           >
-            {status.running ? '⏹ Desactivar' : '▶ Activar Control Remoto'}
+            {status.running ? '⏹ Desactivar' : '▶ Activar'}
           </button>
           {onClose && (
             <button className="btn btn-sm" onClick={onClose} title="Cerrar ventana">
@@ -142,12 +144,12 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
           className="panel"
           style={{
             display: 'grid',
-            gridTemplateColumns: compact ? 'auto 1fr' : 'minmax(180px, 210px) 1fr',
+            gridTemplateColumns: compact ? '176px minmax(0, 1fr)' : '196px minmax(0, 1fr)',
             gap: 16,
             alignItems: 'center',
           }}
         >
-          {/* Crisp offline SVG QR on white card */}
+          {/* Crisp offline SVG QR rendered as contained <img> so it NEVER overflows */}
           <div
             style={{
               background: '#FFFFFF',
@@ -158,44 +160,72 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
               alignItems: 'center',
               justifyContent: 'center',
               border: '2px solid #FFD100',
-              width: compact ? 168 : 196,
+              width: compact ? 176 : 196,
+              overflow: 'hidden',
+              boxSizing: 'border-box',
+              flexShrink: 0,
             }}
           >
             {status.qrSvg ? (
-              <div
-                style={{ width: compact ? 144 : 172, height: compact ? 144 : 172 }}
-                dangerouslySetInnerHTML={{ __html: status.qrSvg }}
+              <img
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(status.qrSvg)}`}
+                alt="Código QR para Control Remoto Wi-Fi"
+                draggable={false}
+                style={{
+                  width: compact ? 148 : 168,
+                  height: compact ? 148 : 168,
+                  display: 'block',
+                  objectFit: 'contain',
+                }}
               />
             ) : (
               <div style={{ color: '#061224', fontSize: 11, padding: 12 }}>QR no disponible</div>
             )}
-            <span style={{ color: '#061224', fontSize: 10.5, fontWeight: 800, marginTop: 4 }}>
+            <span
+              style={{
+                color: '#061224',
+                fontSize: 10.5,
+                fontWeight: 800,
+                marginTop: 6,
+                textAlign: 'center',
+                lineHeight: 1.2,
+              }}
+            >
               Escanea con iPad o celular
             </span>
           </div>
 
           <div className="col" style={{ gap: 10, minWidth: 0 }}>
-            <div className="col" style={{ gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11.5, fontWeight: 700 }}>
+            <div className="col" style={{ gap: 5 }}>
+              <span className="muted" style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.04em' }}>
                 DIRECCIÓN EN RED LOCAL (WI-FI)
               </span>
               <div
                 className="mono"
                 style={{
-                  fontSize: 14,
+                  fontSize: 14.5,
                   fontWeight: 800,
                   color: '#FFD100',
                   background: '#061224',
                   border: '1px solid var(--border-subtle)',
                   borderRadius: 8,
-                  padding: '8px 10px',
+                  padding: '8px 11px',
                   wordBreak: 'break-all',
                 }}
               >
                 {status.primaryUrl}
               </div>
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-                <button className="btn btn-xs btn-primary" onClick={() => void copyUrl(status.primaryUrl!)}>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                <button
+                  className="btn btn-xs"
+                  style={{
+                    background: '#FFD100',
+                    color: '#061224',
+                    borderColor: '#FFE052',
+                    fontWeight: 800,
+                  }}
+                  onClick={() => void copyUrl(status.primaryUrl!)}
+                >
                   📋 Copiar enlace
                 </button>
                 <button
@@ -208,7 +238,7 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
               </div>
               {status.urls.length > 1 && (
                 <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                  Otras IPs detectadas:{' '}
+                  IP alternativa:{' '}
                   {status.urls.slice(1).map((u) => (
                     <span key={u} className="mono" style={{ marginRight: 8 }}>
                       {u}
@@ -218,12 +248,12 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
               )}
             </div>
 
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
-              <span className="badge" style={{ background: 'rgba(27, 117, 188, 0.22)' }}>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
+              <span className="badge" style={{ background: 'rgba(27, 117, 188, 0.25)', color: '#E0F2FE' }}>
                 🎛 Modo Cabina (Operador)
               </span>
               <span className="badge" style={{ background: 'rgba(255, 209, 0, 0.16)', color: '#FFD100' }}>
-                🎤 Modo Predicador (Anterior / Siguiente)
+                🎤 Modo Predicador
               </span>
             </div>
 
@@ -236,11 +266,11 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
                   background: 'rgba(255, 209, 0, 0.08)',
                   border: '1px solid rgba(255, 209, 0, 0.35)',
                   borderRadius: 8,
-                  padding: '6px 10px',
+                  padding: '7px 11px',
                 }}
               >
                 <span style={{ fontSize: 12, fontWeight: 700 }}>🔑 PIN de acceso:</span>
-                <span className="mono" style={{ fontSize: 16, fontWeight: 900, color: '#FFD100', letterSpacing: 3 }}>
+                <span className="mono" style={{ fontSize: 17, fontWeight: 900, color: '#FFD100', letterSpacing: 3 }}>
                   {status.pin}
                 </span>
               </div>
@@ -283,7 +313,13 @@ export const RemoteControlPanel: React.FC<Props> = ({ compact = false, onNotify,
                 aria-label="PIN de acceso remoto"
               />
               <button
-                className="btn btn-xs btn-primary"
+                className="btn btn-xs"
+                style={{
+                  background: '#1B75BC',
+                  color: '#FFFFFF',
+                  borderColor: '#3B9AE8',
+                  fontWeight: 700,
+                }}
                 disabled={busy || pinDraft.length < 4 || pinDraft === status.pin}
                 onClick={() =>
                   void updateConfig({ pin: pinDraft }, `PIN actualizado a ${pinDraft}.`)

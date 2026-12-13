@@ -108,7 +108,7 @@ export const ConfiguracionView: React.FC<Props> = ({
     const physicalOutputs = liveState.outputs.filter((o) => !o.isLocalProgram);
     const lines = [
       `=== DIAGNÓSTICO LOCAL — JA PROYECCIONES LAB ===`,
-      `Versión: ${appInfo?.version ?? '1.28.1'} | AppID: ${appInfo?.appId ?? 'mx.japroyecciones.lab'}`,
+      `Versión: ${appInfo?.version ?? '1.28.2'} | AppID: ${appInfo?.appId ?? 'mx.japroyecciones.lab'}`,
       `Plataforma: ${appInfo?.platform ?? 'win32'} | Datos: ${sanitize(appInfo?.userDataPath ?? '')}`,
       `Bloqueo de salidas: ${liveState.outputsLocked ? 'ACTIVO' : 'Desactivado'} | Modo ensayo: ${liveState.rehearsalMode ? 'ON' : 'OFF'}`,
       ``,
