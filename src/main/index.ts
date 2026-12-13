@@ -2265,7 +2265,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   // 1. Show Adobe / FreeShow-style JA Splash Window immediately (<100ms, crucial on USB!)
   const splash = createSplashWindow({
-    version: app.getVersion() || '1.30.0',
+    version: app.getVersion() || '1.31.0',
     isPortable: portableLayout.isPortable,
     iconPath: getEffectiveAppIconPath(),
   });
@@ -2318,7 +2318,7 @@ app.whenReady().then(async () => {
   remoteServer = new RemoteControlServer({
     db,
     router,
-    appVersion: app.getVersion() || '1.30.0',
+    appVersion: app.getVersion() || '1.31.0',
     getIconPngPath: () => getEffectiveAppIconPath() ?? null,
     captureOutputFrame: captureOutputWindowFrame,
     captureLiveFrameDataUrl: captureOutputFrameAsDataUrl,

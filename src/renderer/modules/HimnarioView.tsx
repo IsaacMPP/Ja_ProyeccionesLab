@@ -210,6 +210,13 @@ export const HimnarioView: React.FC<Props> = ({
   };
 
   const handleRemoveFolder = async (folderPath: string) => {
+    if (
+      !window.confirm(
+        `¿Desvincular la carpeta «${folderPath}»?\n(Tus archivos en el disco no serán borrados.)`
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     try {
       await window.jaProyecciones.removeHymnalFolder(collectionId, folderPath);

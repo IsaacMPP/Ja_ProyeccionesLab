@@ -2,18 +2,52 @@
 // JA PROYECCIONES LAB — Persistent Single Global Solo Audio Footer Bar
 // =============================================================================
 
-import React from 'react';
+import React, { useState } from 'react';
 import type { LiveState } from '../../shared/types';
 import { formatDurationSeconds } from '../../shared/utils';
 
 interface Props {
   liveState: LiveState;
+  bgmFadeMs?: number;
+  onFadeOutSoloAudio: () => void;
   onStopAllAudio: () => void;
 }
 
-export const SoloAudioFooterBar: React.FC<Props> = ({ liveState, onStopAllAudio }) => {
+export const SoloAudioFooterBar: React.FC<Props> = ({
+  liveState,
+  bgmFadeMs = 400,
+  onFadeOutSoloAudio,
+  onStopAllAudio,
+}) => {
   const ch = liveState.soloAudioChannel;
   const hasTrack = Boolean(ch.mediaUrl);
+  const [manualExpanded, setManualExpanded] = useState(false);
+
+  // Auto-collapse into a slim 24px bar when idle to give 720p/laptop screens maximum vertical workspace!
+  const isCollapsed = !hasTrack && !ch.playing && !manualExpanded;
+
+  if (isCollapsed) {
+    return (
+      <footer className="solo-audio-bar is-collapsed" aria-label="Canal global Solo audio">
+        <button
+          className="solo-audio-idle-btn"
+          onClick={() => setManualExpanded(true)}
+          title="Expandir controles de Solo audio"
+        >
+          <span>♫ Solo audio en espera</span>
+          <span style={{ opacity: 0.7 }}>· Expandir ▴</span>
+        </button>
+        <button
+          className="btn btn-xs btn-ghost"
+          style={{ padding: '1px 7px', fontSize: 10.5, color: '#FCA5A5' }}
+          onClick={onStopAllAudio}
+          title="Detener todo el audio (Ctrl+Shift+M)"
+        >
+          🔇 Silenciar todo
+        </button>
+      </footer>
+    );
+  }
 
   return (
     <footer className="solo-audio-bar" aria-label="Canal global Solo audio">
@@ -43,6 +77,14 @@ export const SoloAudioFooterBar: React.FC<Props> = ({ liveState, onStopAllAudio 
           title={ch.playing ? 'Pausar Solo audio' : 'Reproducir Solo audio'}
         >
           {ch.playing ? '⏸' : '▶'}
+        </button>
+        <button
+          className="btn btn-xs"
+          disabled={!hasTrack || !ch.playing}
+          onClick={onFadeOutSoloAudio}
+          title={`Bajar suavemente y pausar Solo audio (${Math.max(250, bgmFadeMs)} ms)`}
+        >
+          ↘ Fade
         </button>
         <button
           className="btn btn-xs"
@@ -137,6 +179,15 @@ export const SoloAudioFooterBar: React.FC<Props> = ({ liveState, onStopAllAudio 
         >
           Silenciar todo
         </button>
+        {!hasTrack && (
+          <button
+            className="btn btn-xs btn-ghost"
+            onClick={() => setManualExpanded(false)}
+            title="Minimizar barra Solo audio"
+          >
+            ▾
+          </button>
+        )}
       </div>
     </footer>
   );

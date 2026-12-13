@@ -14,6 +14,8 @@ import {
 interface Props {
   liveState: LiveState;
   audioOutputDeviceId: string;
+  bgmFadeMs?: number;
+  fadeOutSeq?: number;
 }
 
 function extractYouTubeEmbedInfo(mediaUrl: string | null): { videoId: string; embedUrl: string } | null {
@@ -50,11 +52,18 @@ function extractYouTubeEmbedInfo(mediaUrl: string | null): { videoId: string; em
   return null;
 }
 
-export const SoloAudioController: React.FC<Props> = ({ liveState, audioOutputDeviceId }) => {
+export const SoloAudioController: React.FC<Props> = ({
+  liveState,
+  audioOutputDeviceId,
+  bgmFadeMs = 600,
+  fadeOutSeq = 0,
+}) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastSeqRef = useRef<number>(0);
   const lastUrlRef = useRef<string | null>(null);
   const lastYtReportRef = useRef<number>(0);
+  const lastFadeSeqRef = useRef<number>(fadeOutSeq);
+  const [fadeMultiplier, setFadeMultiplier] = React.useState<number>(1);
   const channel = liveState.soloAudioChannel;
 
   const ytInfo = useMemo(() => extractYouTubeEmbedInfo(channel.mediaUrl), [channel.mediaUrl]);
@@ -67,8 +76,47 @@ export const SoloAudioController: React.FC<Props> = ({ liveState, audioOutputDev
       ? 0.25
       : 1
     : 1;
-  const effectiveVolume = Math.max(0, Math.min(1, channel.volume * liveState.masterVolume * duckFactor));
+  const effectiveVolume = Math.max(
+    0,
+    Math.min(1, channel.volume * liveState.masterVolume * duckFactor * fadeMultiplier)
+  );
   const effectiveMuted = channel.muted || (liveState.bgmDuckingActive && liveState.bgmDuckPolicy === 'pause');
+
+  // Smooth audio Fade-Out ramp respecting settings.bgmFadeMs (works for both local HTML5 & YouTube Solo Audio!)
+  useEffect(() => {
+    if (fadeOutSeq === lastFadeSeqRef.current) return;
+    lastFadeSeqRef.current = fadeOutSeq;
+    if (!channel.playing) {
+      setFadeMultiplier(1);
+      return;
+    }
+    const duration = Math.max(250, Math.min(4000, bgmFadeMs || 600));
+    const startedAt = performance.now();
+    let rafId = 0;
+    let cancelled = false;
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const t = Math.min(1, (now - startedAt) / duration);
+      // Smooth ease-out curve for natural church audio fade
+      const mult = Math.max(0, (1 - t) * (1 - t));
+      setFadeMultiplier(mult);
+      if (t < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        void window.jaProyecciones.controlSoloAudio({ action: 'pause' });
+        window.setTimeout(() => {
+          if (!cancelled) setFadeMultiplier(1);
+        }, 120);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      setFadeMultiplier(1);
+    };
+  }, [fadeOutSeq, bgmFadeMs, channel.playing]);
 
   // Apply output audio device (setSinkId) when supported
   useEffect(() => {

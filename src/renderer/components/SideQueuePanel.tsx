@@ -86,6 +86,70 @@ export const SideQueuePanel: React.FC<Props> = ({
 }) => {
   const [dragTarget, setDragTarget] = useState<'programa' | 'lista' | null>(null);
   const [dragRejectedLista, setDragRejectedLista] = useState(false);
+  // Internal drag-and-drop reorder state for cues & playlist entries
+  const [draggingCue, setDraggingCue] = useState<{ blockId: string; cueId: string } | null>(null);
+  const [cueDropTarget, setCueDropTarget] = useState<{
+    blockId: string;
+    cueId: string;
+    position: 'top' | 'bottom';
+  } | null>(null);
+  const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
+  const [entryDropTarget, setEntryDropTarget] = useState<{
+    entryId: string;
+    position: 'top' | 'bottom';
+  } | null>(null);
+
+  const reorderProgramCue = async (
+    srcBlockId: string,
+    srcCueId: string,
+    dstBlockId: string,
+    dstCueId: string,
+    position: 'top' | 'bottom'
+  ) => {
+    if (!activeProgram) return;
+    if (srcBlockId === dstBlockId && srcCueId === dstCueId) return;
+    let movedCue: Cue | null = null;
+    const withoutSrc = activeProgram.blocks.map((b) => {
+      if (b.id !== srcBlockId) return b;
+      const found = b.subcues.find((c) => c.id === srcCueId);
+      if (found) movedCue = found;
+      return { ...b, subcues: b.subcues.filter((c) => c.id !== srcCueId) };
+    });
+    if (!movedCue) return;
+    const nextBlocks = withoutSrc.map((b) => {
+      if (b.id !== dstBlockId) return b;
+      const idx = b.subcues.findIndex((c) => c.id === dstCueId);
+      if (idx < 0) return b;
+      const insertAt = position === 'bottom' ? idx + 1 : idx;
+      const nextSubcues = [...b.subcues];
+      nextSubcues.splice(insertAt, 0, movedCue!);
+      return {
+        ...b,
+        subcues: nextSubcues.map((c, i) => ({ ...c, order: i + 1 })),
+      };
+    });
+    await onSaveProgram({ ...activeProgram, blocks: nextBlocks, updatedAt: new Date().toISOString() });
+  };
+
+  const reorderPlaylistEntry = async (
+    srcEntryId: string,
+    dstEntryId: string,
+    position: 'top' | 'bottom'
+  ) => {
+    if (!activePlaylist || srcEntryId === dstEntryId) return;
+    const srcIdx = activePlaylist.entries.findIndex((e) => e.id === srcEntryId);
+    if (srcIdx < 0) return;
+    const nextEntries = [...activePlaylist.entries];
+    const [moved] = nextEntries.splice(srcIdx, 1);
+    const dstIdx = nextEntries.findIndex((e) => e.id === dstEntryId);
+    if (dstIdx < 0) return;
+    nextEntries.splice(position === 'bottom' ? dstIdx + 1 : dstIdx, 0, moved);
+    await onSavePlaylist({
+      ...activePlaylist,
+      entries: nextEntries,
+      updatedAt: new Date().toISOString(),
+    });
+  };
 
   const handleDragOverTarget = (target: 'programa' | 'lista') => (e: React.DragEvent) => {
     if (!hasDragItem(e)) return;
@@ -250,16 +314,67 @@ export const SideQueuePanel: React.FC<Props> = ({
                           blockId: block.id,
                           program: activeProgram,
                         });
+                        const isDraggingThis =
+                          draggingCue?.blockId === block.id && draggingCue?.cueId === cue.id;
+                        const dropPos =
+                          cueDropTarget?.blockId === block.id && cueDropTarget?.cueId === cue.id
+                            ? cueDropTarget.position
+                            : null;
                         return (
                           <div
                             key={cue.id}
+                            draggable
                             className={`queue-cue-row ${isSelected ? 'is-selected' : ''} ${
                               isLive ? 'is-live' : ''
+                            } ${isDraggingThis ? 'is-dragging' : ''} ${
+                              dropPos === 'top'
+                                ? 'is-drag-over-top'
+                                : dropPos === 'bottom'
+                                ? 'is-drag-over-bottom'
+                                : ''
                             }`}
+                            onDragStart={(e) => {
+                              e.stopPropagation();
+                              setDraggingCue({ blockId: block.id, cueId: cue.id });
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', cue.title);
+                            }}
+                            onDragOver={(e) => {
+                              if (!draggingCue) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const pos: 'top' | 'bottom' =
+                                e.clientY - rect.top > rect.height / 2 ? 'bottom' : 'top';
+                              if (
+                                cueDropTarget?.blockId !== block.id ||
+                                cueDropTarget?.cueId !== cue.id ||
+                                cueDropTarget?.position !== pos
+                              ) {
+                                setCueDropTarget({ blockId: block.id, cueId: cue.id, position: pos });
+                              }
+                            }}
+                            onDrop={(e) => {
+                              if (!draggingCue) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const pos = cueDropTarget?.position ?? 'bottom';
+                              const src = draggingCue;
+                              setDraggingCue(null);
+                              setCueDropTarget(null);
+                              void reorderProgramCue(src.blockId, src.cueId, block.id, cue.id, pos);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingCue(null);
+                              setCueDropTarget(null);
+                            }}
                             onClick={() =>
                               onPrepareScene(scene, { blockId: block.id, cueId: cue.id })
                             }
                           >
+                            <span className="queue-drag-handle" title="Arrastra para reordenar en el programa">
+                              ⋮⋮
+                            </span>
                             <div style={{ minWidth: 0, flex: 1 }}>
                               <div
                                 style={{
@@ -440,10 +555,56 @@ export const SideQueuePanel: React.FC<Props> = ({
                 const isActive =
                   liveState.playlistRuntime.activePlaylistId === activePlaylist.id &&
                   liveState.playlistRuntime.activeEntryId === entry.id;
+                const isDraggingThis = draggingEntryId === entry.id;
+                const dropPos =
+                  entryDropTarget?.entryId === entry.id ? entryDropTarget.position : null;
                 return (
                   <div
                     key={entry.id}
-                    className={`queue-cue-row ${isActive ? 'is-live' : ''}`}
+                    draggable
+                    className={`queue-cue-row ${isActive ? 'is-live' : ''} ${
+                      isDraggingThis ? 'is-dragging' : ''
+                    } ${
+                      dropPos === 'top'
+                        ? 'is-drag-over-top'
+                        : dropPos === 'bottom'
+                        ? 'is-drag-over-bottom'
+                        : ''
+                    }`}
+                    onDragStart={(e) => {
+                      e.stopPropagation();
+                      setDraggingEntryId(entry.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', entry.title);
+                    }}
+                    onDragOver={(e) => {
+                      if (!draggingEntryId) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const pos: 'top' | 'bottom' =
+                        e.clientY - rect.top > rect.height / 2 ? 'bottom' : 'top';
+                      if (
+                        entryDropTarget?.entryId !== entry.id ||
+                        entryDropTarget?.position !== pos
+                      ) {
+                        setEntryDropTarget({ entryId: entry.id, position: pos });
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!draggingEntryId) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const pos = entryDropTarget?.position ?? 'bottom';
+                      const srcId = draggingEntryId;
+                      setDraggingEntryId(null);
+                      setEntryDropTarget(null);
+                      void reorderPlaylistEntry(srcId, entry.id, pos);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingEntryId(null);
+                      setEntryDropTarget(null);
+                    }}
                     onClick={() =>
                       void window.jaProyecciones.playlistPlayEntry({
                         playlistId: activePlaylist.id,
@@ -452,6 +613,9 @@ export const SideQueuePanel: React.FC<Props> = ({
                       })
                     }
                   >
+                    <span className="queue-drag-handle" title="Arrastra para reordenar en la lista">
+                      ⋮⋮
+                    </span>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div
                         style={{

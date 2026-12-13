@@ -25,6 +25,7 @@ import type {
   Song,
 } from '../shared/types';
 import { createDefaultSettings, isEditableElement } from '../shared/utils';
+import { matchesShortcut } from '../shared/shortcuts';
 import { buildAssetMediaUrl, buildHymnalMediaUrl, buildSceneFromCue } from './sceneBuilder';
 import type { DragItemPayload } from './dragPayload';
 import { MonitorsAndOutputsBar, type StageSizePreset } from './components/MonitorsAndOutputsBar';
@@ -32,6 +33,7 @@ import { SideQueuePanel } from './components/SideQueuePanel';
 import { SoloAudioController } from './components/SoloAudioController';
 import { SoloAudioFooterBar } from './components/SoloAudioFooterBar';
 import { RemoteControlPanel } from './components/RemoteControlPanel';
+import { CommandPalette } from './components/CommandPalette';
 
 import { BibliaView } from './modules/BibliaView';
 import { HimnarioView } from './modules/HimnarioView';
@@ -70,9 +72,8 @@ const TOOLS_MODULES: { id: ModuleId; label: string; icon: string }[] = [
 
 const YOUTH_MODULES: { id: ModuleId; label: string; icon: string }[] = [
   { id: 'honores', label: 'Honores', icon: '🚩' },
-  { id: 'ceremonias', label: 'Ceremonias', icon: '🎖' },
+  { id: 'ceremonias', label: 'Ceremonias y Programas', icon: '🎖' },
   { id: 'aspirantes', label: 'Aspirantes', icon: '👥' },
-  { id: 'programas', label: 'Programas', icon: '📋' },
   { id: 'manual', label: 'Manual UMSE', icon: '📘' },
 ];
 
@@ -168,6 +169,8 @@ export const App: React.FC = () => {
   const [customTemplates, setCustomTemplates] = useState<ManualTextSlideData[]>([]);
   const [opProgress, setOpProgress] = useState<OperationProgress | null>(null);
   const [remoteStatus, setRemoteStatus] = useState<RemoteControlStatus | null>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [soloFadeOutSeq, setSoloFadeOutSeq] = useState(0);
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
 
   const notify = useCallback((msg: string) => {
@@ -268,6 +271,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     (document.documentElement.style as unknown as { zoom?: string }).zoom = `${uiZoom}%`;
+    document.documentElement.style.setProperty('--ui-zoom', String(uiZoom / 100));
     try {
       localStorage.setItem('ja-ui-zoom', String(uiZoom));
     } catch {
@@ -408,11 +412,34 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Protected Global Shortcuts (T29: NEVER trigger while editing input/textarea/select/slider!)
+  const handleBlackAllOutputs = useCallback(async () => {
+    if (!liveState) return;
+    const targets = liveState.outputs.filter((o) => o.role !== 'operator');
+    if (targets.length === 0) return;
+    const allBlack = targets.every((o) => o.isBlack);
+    for (const out of targets) {
+      if (out.isBlack === allBlack) {
+        await window.jaProyecciones.setOutputAction(out.id, { type: 'toggle-black' });
+      }
+    }
+    notify(allBlack ? 'Pantalla negra desactivada en todas las salidas.' : 'NEGRO activado en TODAS las pantallas.');
+  }, [liveState, notify]);
+
+  // Protected Global Shortcuts — wired to user-configurable settings.shortcuts + Ctrl+K + Shift+F10!
+  // (T29: NEVER trigger single-key shortcuts while editing input/textarea/select/slider!)
   useEffect(() => {
+    const sc = settings.shortcuts;
     const onKeyDown = (e: KeyboardEvent) => {
+      // Universal Command Palette (Ctrl+K / Cmd+K) works anywhere
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((v) => !v);
+        return;
+      }
+      if (commandPaletteOpen) return;
       if (isEditableElement(document.activeElement)) return;
-      if (e.key === 'F9') {
+
+      if (matchesShortcut(e, sc.projectPrepared || 'F9')) {
         e.preventDefault();
         if (liveState?.previewScene) {
           void window.jaProyecciones
@@ -421,25 +448,39 @@ export const App: React.FC = () => {
               if (next?.lastError) notify(next.lastError);
             });
         } else {
-          notify('Primero prepara una escena en Vista Previa antes de proyectar (F9).');
+          notify(`Primero prepara una escena en Vista Previa antes de proyectar (${sc.projectPrepared || 'F9'}).`);
         }
-      } else if (e.key === 'F10') {
+      } else if (matchesShortcut(e, 'Shift+F10')) {
+        e.preventDefault();
+        void handleBlackAllOutputs();
+      } else if (matchesShortcut(e, sc.toggleBlack || 'F10')) {
         e.preventDefault();
         if (liveState?.inspectedOutputId) {
           void window.jaProyecciones.setOutputAction(liveState.inspectedOutputId, {
             type: 'toggle-black',
           });
         }
-      } else if (e.ctrlKey && e.key === 'ArrowRight') {
+      } else if (matchesShortcut(e, sc.nextProgramCue || 'Ctrl+ArrowRight')) {
         e.preventDefault();
         handleStepProgramCue('next');
-      } else if (e.ctrlKey && e.key === 'ArrowLeft') {
+      } else if (matchesShortcut(e, sc.prevProgramCue || 'Ctrl+ArrowLeft')) {
         e.preventDefault();
         handleStepProgramCue('prev');
-      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+      } else if (matchesShortcut(e, sc.stopAllAudio || 'Ctrl+Shift+M')) {
         e.preventDefault();
         void window.jaProyecciones.stopAllAudio();
         notify('Todo el audio detenido.');
+      } else if (matchesShortcut(e, sc.focusSearch || 'Ctrl+F')) {
+        e.preventDefault();
+        const searchEl = document.querySelector<HTMLInputElement>(
+          '.module-sticky-bar input.search-input-field, .module-sticky-bar input[type="search"], .module-sticky-bar input.input'
+        );
+        if (searchEl) {
+          searchEl.focus();
+          searchEl.select();
+        } else {
+          setCommandPaletteOpen(true);
+        }
       } else if (
         !e.ctrlKey &&
         !e.altKey &&
@@ -472,11 +513,14 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    settings.shortcuts,
+    commandPaletteOpen,
     liveState?.previewScene,
     liveState?.inspectedOutputId,
     liveState?.outputs,
     activeModule,
     handleStepProgramCue,
+    handleBlackAllOutputs,
     notify,
   ]);
 
@@ -845,6 +889,8 @@ export const App: React.FC = () => {
       <SoloAudioController
         liveState={liveState}
         audioOutputDeviceId={settings.audioOutputDeviceId}
+        bgmFadeMs={settings.bgmFadeMs}
+        fadeOutSeq={soloFadeOutSeq}
       />
 
       {/* 1. TOPBAR (Responsive JA Header with UI Zoom + Drawer Controls) */}
@@ -878,6 +924,16 @@ export const App: React.FC = () => {
         </div>
 
         <div className="topbar-center">
+          <button
+            className="topbar-status-chip topbar-chip-btn"
+            onClick={() => setCommandPaletteOpen(true)}
+            title="Buscador rápido universal: himnos, Biblia, videos, PDF y YouTube (Ctrl+K)"
+          >
+            <span>🔍</span>
+            <span>
+              Buscar <strong style={{ opacity: 0.78, fontSize: 10 }}>Ctrl+K</strong>
+            </span>
+          </button>
           <button
             className="topbar-status-chip topbar-chip-btn"
             onClick={() => setMultipantallaDrawerOpen((v) => !v)}
@@ -988,6 +1044,7 @@ export const App: React.FC = () => {
         multipantallaDrawerOpen={multipantallaDrawerOpen}
         onOpenMultipantallaDrawer={() => setMultipantallaDrawerOpen(true)}
         onCloseMultipantallaDrawer={() => setMultipantallaDrawerOpen(false)}
+        onBlackAllOutputs={() => void handleBlackAllOutputs()}
         onNotify={notify}
       />
 
@@ -1650,10 +1707,39 @@ export const App: React.FC = () => {
       {/* 4. SINGLE PERSISTENT SOLO AUDIO FOOTER BAR */}
       <SoloAudioFooterBar
         liveState={liveState}
+        bgmFadeMs={settings.bgmFadeMs}
+        onFadeOutSoloAudio={() => {
+          setSoloFadeOutSeq((s) => s + 1);
+          notify(`Bajando suavemente Solo audio (${Math.max(250, settings.bgmFadeMs)} ms)...`);
+        }}
         onStopAllAudio={() => {
           void window.jaProyecciones.stopAllAudio();
           notify('Todo el audio detenido.');
         }}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        settings={settings}
+        hymnalItems={hymnalItems}
+        assets={assets}
+        slides={slides}
+        customTemplates={customTemplates}
+        bibleVersions={bibleVersions}
+        bibleStyles={bibleStyles}
+        onPrepareScene={handlePrepareScene}
+        onPublishScene={handlePublishScene}
+        onPlaySoloAudio={({ assetId, mediaUrl, title }) => {
+          void window.jaProyecciones.controlSoloAudio({
+            action: 'load',
+            assetId,
+            mediaUrl,
+            title,
+          });
+          notify(`Solo audio: ${title}`);
+        }}
+        onNotify={notify}
       />
 
       {/* Live Non-Blocking Progress Overlay Banner (USB imports / folder scans / portable sync) */}

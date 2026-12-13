@@ -451,6 +451,13 @@ export const MultimediaView: React.FC<Props> = ({
   };
 
   const handleRemoveFolder = async (folder: string) => {
+    if (
+      !window.confirm(
+        `¿Desvincular la carpeta multimedia «${folder}»?\n(Tus archivos en el disco permanecerán intactos.)`
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     try {
       await window.jaProyecciones.removeMultimediaFolder(folder);

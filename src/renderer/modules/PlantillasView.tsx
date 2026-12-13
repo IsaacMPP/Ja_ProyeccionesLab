@@ -864,6 +864,7 @@ export const PlantillasView: React.FC<Props> = ({
                       setEditingTpl(null);
                       onNotify('Quitado de la vista.');
                     } else {
+                      if (!window.confirm(`¿Eliminar permanentemente «${editingTpl.title}»?`)) return;
                       await onDeleteCustomTemplate(editingTpl.id!);
                       setEditingTpl(null);
                       onNotify('Eliminado.');

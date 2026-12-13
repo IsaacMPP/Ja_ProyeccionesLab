@@ -152,8 +152,11 @@ export const ListasView: React.FC<Props> = ({
                   className="btn btn-xs btn-danger"
                   onClick={(e) => {
                     e.stopPropagation();
-                    void onDeletePlaylist(pl.id);
+                    if (window.confirm(`¿Eliminar la lista musical «${pl.name}»?`)) {
+                      void onDeletePlaylist(pl.id);
+                    }
                   }}
+                  title="Eliminar lista musical"
                 >
                   ✕
                 </button>

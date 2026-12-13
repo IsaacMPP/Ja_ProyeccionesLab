@@ -27,6 +27,7 @@ interface Props {
   multipantallaDrawerOpen: boolean;
   onCloseMultipantallaDrawer: () => void;
   onOpenMultipantallaDrawer: () => void;
+  onBlackAllOutputs: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -42,6 +43,7 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
   multipantallaDrawerOpen,
   onCloseMultipantallaDrawer,
   onOpenMultipantallaDrawer,
+  onBlackAllOutputs,
   onNotify,
 }) => {
   // Strictly local Preview transport state (T03 / CORE-02: NEVER affects Program!)
@@ -459,8 +461,26 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
           style={{ height: `${stageHeight}px` }}
           aria-label="Monitores Vista Previa, Puente de Control, En Vivo y Multipantalla"
         >
-          {/* 1) VISTA PREVIA — EXACT 16:9 MONITOR WITH JA GOLD BORDER */}
+          {/* 1) VISTA PREVIA — EXACT 16:9 MONITOR WITH CLEAN HEADER ABOVE CANVAS */}
           <div className="monitor-card monitor-preview-card">
+            <div className="monitor-header-bar">
+              <span className="monitor-pill monitor-pill-preview">
+                <span className="pill-dot" /> Vista previa
+              </span>
+              <span
+                className="monitor-scene-tag"
+                title={liveState.previewScene?.label ?? 'Selecciona un recurso para preparar Vista previa'}
+              >
+                {liveState.previewScene?.label ?? 'Sin escena preparada'}
+              </span>
+              <button
+                className="monitor-expand-btn"
+                onClick={() => setExpandedMonitor('preview')}
+                title="Ampliar Vista Previa en consola (Esc para cerrar)"
+              >
+                ⛶
+              </button>
+            </div>
             <div className="monitor-stage-outer">
               <div
                 className="monitor-stage-wrap is-preview"
@@ -483,25 +503,6 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                   }}
                   onPreviewTimeUpdate={setPreviewProgress}
                 />
-
-                <div className="monitor-overlay-bar" onClick={(e) => e.stopPropagation()}>
-                  <span className="monitor-pill monitor-pill-preview">
-                    <span className="pill-dot" /> Vista previa
-                  </span>
-                  <span
-                    className="monitor-scene-tag"
-                    title={liveState.previewScene?.label ?? 'Selecciona un recurso para preparar Vista previa'}
-                  >
-                    {liveState.previewScene?.label ?? 'Sin escena preparada'}
-                  </span>
-                  <button
-                    className="monitor-expand-btn"
-                    onClick={() => setExpandedMonitor('preview')}
-                    title="Ampliar Vista Previa en consola (Esc para cerrar)"
-                  >
-                    ⛶
-                  </button>
-                </div>
               </div>
             </div>
 
@@ -583,18 +584,29 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
               </button>
             </div>
 
-            <button
-              className={`btn bridge-action-row ${inspectedOutput?.isBlack ? 'btn-danger-solid' : ''}`}
-              disabled={!inspectedOutput || inspectedOutput.role === 'operator'}
-              onClick={() =>
-                inspectedOutput &&
-                void window.jaProyecciones.setOutputAction(inspectedOutput.id, { type: 'toggle-black' })
-              }
-              title="Pantalla negra reversible (F10)"
-            >
-              <span>🖥</span>
-              <span>Negro {inspectedOutput?.isBlack ? '(ON)' : '(F10)'}</span>
-            </button>
+            <div className="bridge-grid-2">
+              <button
+                className={`btn bridge-action-sub ${inspectedOutput?.isBlack ? 'btn-danger-solid' : ''}`}
+                disabled={!inspectedOutput || inspectedOutput.role === 'operator'}
+                onClick={() =>
+                  inspectedOutput &&
+                  void window.jaProyecciones.setOutputAction(inspectedOutput.id, { type: 'toggle-black' })
+                }
+                title="Pantalla negra reversible en salida inspeccionada (F10)"
+              >
+                🖥 {inspectedOutput?.isBlack ? 'Negro ON' : 'Negro'}
+              </button>
+              <button
+                className={`btn bridge-action-sub ${
+                  quickOutputs.length > 0 && quickOutputs.every((o) => o.isBlack) ? 'btn-danger-solid' : ''
+                }`}
+                disabled={quickOutputs.length === 0}
+                onClick={onBlackAllOutputs}
+                title="Emergencia: poner en NEGRO TODAS las pantallas de proyección a la vez (Shift+F10)"
+              >
+                ⬛ Todas
+              </button>
+            </div>
 
             <button
               className={`btn bridge-action-row ${inspectedOutput?.showLogoOverlay ? 'btn-active-toggle' : ''}`}
@@ -679,8 +691,29 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
             </button>
           </div>
 
-          {/* 3) PROGRAMA / EN VIVO — EXACT 16:9 MONITOR WITH EMERALD LIVE BORDER */}
+          {/* 3) PROGRAMA / EN VIVO — EXACT 16:9 MONITOR WITH CLEAN HEADER ABOVE CANVAS */}
           <div className="monitor-card monitor-program-card">
+            <div className="monitor-header-bar">
+              <span className={`monitor-pill ${inspectedOutput?.visible ? 'monitor-pill-live' : 'monitor-pill-local'}`}>
+                <span className="pill-dot" /> {programPillLabel}
+              </span>
+              <div className="row" style={{ gap: 4, minWidth: 0, overflow: 'hidden', flex: 1, justifyContent: 'center' }}>
+                {inspectedOutput?.isFrozen && <span className="badge badge-warn">❄ Congelado</span>}
+                {inspectedOutput?.isBlack && <span className="badge badge-danger">Negro</span>}
+                {inspectedOutput?.scene?.label && (
+                  <span className="monitor-scene-tag" style={{ maxWidth: '100%' }} title={inspectedOutput.scene.label}>
+                    {inspectedOutput.scene.label}
+                  </span>
+                )}
+              </div>
+              <button
+                className="monitor-expand-btn"
+                onClick={() => setExpandedMonitor('program')}
+                title="Ampliar Programa en consola (Esc para cerrar)"
+              >
+                ⛶
+              </button>
+            </div>
             <div className="monitor-stage-outer">
               <div
                 className={`monitor-stage-wrap is-program ${inspectedOutput?.visible ? 'is-live-on-air' : ''}`}
@@ -717,28 +750,6 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                     }
                   }}
                 />
-
-                <div className="monitor-overlay-bar" onClick={(e) => e.stopPropagation()}>
-                  <span className={`monitor-pill ${inspectedOutput?.visible ? 'monitor-pill-live' : 'monitor-pill-local'}`}>
-                    <span className="pill-dot" /> {programPillLabel}
-                  </span>
-                  <div className="row" style={{ gap: 4, minWidth: 0, overflow: 'hidden' }}>
-                    {inspectedOutput?.isFrozen && <span className="badge badge-warn">❄ Congelado</span>}
-                    {inspectedOutput?.isBlack && <span className="badge badge-danger">Negro</span>}
-                    {inspectedOutput?.scene?.label && (
-                      <span className="monitor-scene-tag" title={inspectedOutput.scene.label}>
-                        {inspectedOutput.scene.label}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    className="monitor-expand-btn"
-                    onClick={() => setExpandedMonitor('program')}
-                    title="Ampliar Programa en consola (Esc para cerrar)"
-                  >
-                    ⛶
-                  </button>
-                </div>
 
                 {/* Operator Freeze HUD: live scene runs behind while public sees frozen frame */}
                 {inspectedOutput?.isFrozen && (
@@ -976,11 +987,11 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
               })
             )}
             <button
-              className="btn btn-xs"
-              onClick={multipantallaPinned ? onToggleMultipantallaPinned : onOpenMultipantallaDrawer}
-              title="Mostrar/desplegar panel completo de Multipantalla"
+              className="btn btn-xs btn-ghost"
+              onClick={onToggleMultipantallaPinned}
+              title={multipantallaPinned ? 'Ocultar columna lateral de Multipantalla para ampliar monitores' : 'Fijar columna de Multipantalla a la derecha'}
             >
-              🖥 {multipantallaPinned ? 'Ocultar panel' : 'Gestionar pantallas ▾'}
+              {multipantallaPinned ? '⇥ Ocultar panel' : '⇤ Fijar panel'}
             </button>
           </div>
 
