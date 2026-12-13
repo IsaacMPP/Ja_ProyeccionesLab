@@ -815,6 +815,39 @@ export class RemoteControlServer {
       return;
     }
 
+    if (method === 'GET' && pathname === '/api/asset-thumb') {
+      const assetId = urlObj.searchParams.get('id') || '';
+      const asset = assetId ? this.deps.db.getAsset(assetId) : null;
+      if (!asset || asset.mediaType !== 'image') {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const candidates = [
+        asset.managedPath,
+        asset.externalPath,
+        asset.rootPath && asset.relativePath ? path.join(asset.rootPath, asset.relativePath) : null,
+      ].filter((p): p is string => Boolean(p));
+      const filePath = candidates.find((p) => {
+        try {
+          return fs.existsSync(p) && fs.statSync(p).isFile();
+        } catch {
+          return false;
+        }
+      });
+      if (!filePath) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': asset.mimeType || 'image/png',
+        'Cache-Control': 'private, max-age=3600',
+      });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/library') {
       const result = this.handleLibraryQuery(urlObj);
       this.sendJson(res, 200, { ok: true, ...result });
@@ -908,10 +941,18 @@ export class RemoteControlServer {
           );
         });
       }
+      const pageSize = Math.max(12, Math.min(60, Number(urlObj.searchParams.get('pageSize') || 36)));
+      const total = items.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const page = Math.max(1, Math.min(totalPages, Number(urlObj.searchParams.get('page') || 1)));
+      const slice = items.slice((page - 1) * pageSize, page * pageSize);
       return {
         collectionId,
-        total: items.length,
-        items: items.slice(0, 80).map((it) => ({
+        total,
+        page,
+        pageSize,
+        totalPages,
+        items: slice.map((it) => ({
           id: it.id,
           title: it.title,
           hymnNumber: it.number,
@@ -924,7 +965,7 @@ export class RemoteControlServer {
       const pdfs = this.deps.db
         .listAssets()
         .filter((a) => a.mediaType === 'pdf' && (!q || a.displayName.toLowerCase().includes(q)))
-        .slice(0, 50)
+        .slice(0, 60)
         .map((a) => ({
           id: a.id,
           displayName: a.displayName,
@@ -933,31 +974,165 @@ export class RemoteControlServer {
       const slides = this.deps.db
         .listSlides()
         .filter((s) => !q || s.title.toLowerCase().includes(q))
-        .slice(0, 50)
+        .slice(0, 60)
         .map((s) => ({ id: s.id, title: s.title }));
       return { pdfs, slides };
     }
 
-    if (tab === 'media') {
-      const assets = this.deps.db
+    const HONOR_CLUB_CATEGORIES = new Set([
+      'honores-mexico',
+      'honores-biblia',
+      'aventureros',
+      'conquistadores',
+      'guias-mayores',
+      'ja-lj',
+      'musica-ceremonial',
+      'logos-clases',
+    ]);
+
+    if (tab === 'honors') {
+      const section = (urlObj.searchParams.get('section') || 'all').toLowerCase();
+      const hiddenIds = new Set(this.deps.db.getSettings().hiddenClubAssetIds ?? []);
+      const allHonorAssets = this.deps.db
         .listAssets()
         .filter(
           (a) =>
-            (a.mediaType === 'video' || a.mediaType === 'image' || a.mediaType === 'audio') &&
-            a.category !== 'himnos' &&
-            (!q || a.displayName.toLowerCase().includes(q))
-        )
-        .slice(0, 80)
+            HONOR_CLUB_CATEGORIES.has(a.category) &&
+            !hiddenIds.has(a.id) &&
+            a.status === 'available' &&
+            (a.mediaType === 'image' || a.mediaType === 'video' || a.mediaType === 'audio')
+        );
+
+      const mapSection = (cat: string): string => {
+        if (cat === 'honores-mexico' || cat === 'honores-biblia' || cat === 'musica-ceremonial') return 'honores';
+        if (cat === 'aventureros') return 'aventureros';
+        if (cat === 'conquistadores') return 'conquistadores';
+        if (cat === 'guias-mayores') return 'guias-mayores';
+        return 'ja-lj';
+      };
+
+      const counts: Record<string, number> = {
+        all: allHonorAssets.length,
+        honores: 0,
+        aventureros: 0,
+        conquistadores: 0,
+        'guias-mayores': 0,
+        'ja-lj': 0,
+        plantillas: 0,
+      };
+      for (const a of allHonorAssets) {
+        counts[mapSection(a.category)] = (counts[mapSection(a.category)] || 0) + 1;
+      }
+
+      const templates = this.deps.db
+        .listCustomTemplates()
+        .filter((t) => !t.hidden)
+        .map((t) => ({
+          id: t.id || t.title,
+          title: t.title,
+          subtitle: t.subtitle || '',
+          body: t.body,
+          ministry: t.ministry || 'general',
+          kind: t.kind || 'template',
+        }));
+      counts.plantillas = templates.length;
+
+      const filteredAssets = allHonorAssets
+        .filter((a) => {
+          if (section !== 'all' && section !== 'plantillas' && mapSection(a.category) !== section) {
+            return false;
+          }
+          if (section === 'plantillas') return false;
+          return !q || a.displayName.toLowerCase().includes(q) || a.category.toLowerCase().includes(q);
+        })
+        .slice(0, 120)
         .map((a) => ({
           id: a.id,
           displayName: a.displayName,
           mediaType: a.mediaType,
           category: a.category,
+          section: mapSection(a.category),
+          hasThumb: a.mediaType === 'image',
         }));
-      const youtube = (this.deps.db.getSettings().savedYouTubeVideos ?? [])
-        .filter((v) => !q || v.title.toLowerCase().includes(q))
-        .slice(0, 50);
-      return { assets, youtube };
+
+      const filteredTemplates =
+        section === 'plantillas' || section === 'all'
+          ? templates.filter(
+              (t) =>
+                !q ||
+                t.title.toLowerCase().includes(q) ||
+                t.body.toLowerCase().includes(q)
+            )
+          : [];
+
+      return {
+        section,
+        counts,
+        assets: filteredAssets,
+        templates: filteredTemplates.slice(0, 60),
+      };
+    }
+
+    if (tab === 'media') {
+      const kind = (urlObj.searchParams.get('kind') || 'video').toLowerCase();
+      const allAssets = this.deps.db.listAssets();
+      const pureMedia = allAssets.filter(
+        (a) =>
+          (a.mediaType === 'video' || a.mediaType === 'image' || a.mediaType === 'audio') &&
+          a.category !== 'himnos' &&
+          a.category !== 'aspirantes' &&
+          !HONOR_CLUB_CATEGORIES.has(a.category) &&
+          a.status === 'available'
+      );
+
+      const videos = pureMedia.filter((a) => a.mediaType === 'video' && a.category !== 'fondos');
+      const images = pureMedia.filter((a) => a.mediaType === 'image' && a.category !== 'fondos');
+      const audios = pureMedia.filter((a) => a.mediaType === 'audio');
+      const backgrounds = pureMedia.filter(
+        (a) => a.category === 'fondos' && (a.mediaType === 'image' || a.mediaType === 'video')
+      );
+      const youtubeAll = this.deps.db.getSettings().savedYouTubeVideos ?? [];
+
+      const counts = {
+        video: videos.length,
+        image: images.length,
+        audio: audios.length,
+        backgrounds: backgrounds.length,
+        youtube: youtubeAll.length,
+      };
+
+      const sourceAssets =
+        kind === 'video'
+          ? videos
+          : kind === 'image'
+            ? images
+            : kind === 'audio'
+              ? audios
+              : kind === 'backgrounds'
+                ? backgrounds
+                : kind === 'youtube'
+                  ? []
+                  : pureMedia;
+
+      const filteredAssets = sourceAssets
+        .filter((a) => !q || a.displayName.toLowerCase().includes(q))
+        .slice(0, 100)
+        .map((a) => ({
+          id: a.id,
+          displayName: a.displayName,
+          mediaType: a.mediaType,
+          category: a.category,
+          hasThumb: a.mediaType === 'image',
+        }));
+
+      const youtube =
+        kind === 'youtube' || kind === 'all'
+          ? youtubeAll
+              .filter((v) => !q || v.title.toLowerCase().includes(q))
+              .slice(0, 60)
+          : [];
+
+      return { kind, counts, assets: filteredAssets, youtube };
     }
 
     return {};
@@ -1422,6 +1597,29 @@ export class RemoteControlServer {
         const tot = scene.pdfPage.totalPages ? `/${scene.pdfPage.totalPages}` : '';
         scene.label = `${asset.displayName} (pág. ${pageNumber}${tot})`;
       }
+      if (body.previewOnly) {
+        this.deps.router.setPreviewScene(scene);
+      } else {
+        this.deps.router.publishToOutputs({ scene, targetOutputIds: this.getTargetOutputIds(state) });
+      }
+      return { status: 200, payload: { ok: true, state: this.buildRemoteSnapshot() } };
+    }
+
+    if (type === 'project-template') {
+      const templateId = String(body.templateId || '');
+      const tpl = this.deps.db
+        .listCustomTemplates()
+        .find((t) => (t.id || t.title) === templateId);
+      if (!tpl) {
+        return { status: 404, payload: { ok: false, error: 'Plantilla no encontrada.' } };
+      }
+      const scene: ScenePayload = {
+        id: `remote-tpl-${tpl.id || tpl.title}`,
+        label: tpl.title,
+        type: 'manual-text',
+        aspectFit: 'contain',
+        manualText: tpl,
+      };
       if (body.previewOnly) {
         this.deps.router.setPreviewScene(scene);
       } else {

@@ -56,6 +56,36 @@ describe('T33: Local Wi-Fi Web Remote Control Server (Operator + Preacher + PIN 
       ]
     );
 
+    // Seed a real Honor image + pure Multimedia video to verify strict separation & thumbnails
+    const honorImgPath = path.join(tmpDir, 'bandera-mx.png');
+    fs.writeFileSync(honorImgPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    db.saveAsset({
+      id: 'asset-honor-mx',
+      category: 'honores-mexico',
+      ministry: 'mexico',
+      displayName: 'Bandera de México',
+      externalPath: honorImgPath,
+      mimeType: 'image/png',
+      mediaType: 'image',
+      tags: ['honores'],
+      status: 'available',
+      source: 'imported',
+      updatedAt: new Date().toISOString(),
+    });
+    db.saveAsset({
+      id: 'asset-vid-promo',
+      category: 'videos',
+      ministry: 'general',
+      displayName: 'Anuncio Juvenil Sábado',
+      externalPath: path.join(tmpDir, 'promo.mp4'),
+      mimeType: 'video/mp4',
+      mediaType: 'video',
+      tags: [],
+      status: 'available',
+      source: 'imported',
+      updatedAt: new Date().toISOString(),
+    });
+
     const router = new OutputRouter({ displays: DISPLAYS });
     const principal = router.getState().outputs.find((o) => o.role === 'principal')!;
 
@@ -196,5 +226,39 @@ describe('T33: Local Wi-Fi Web Remote Control Server (Operator + Preacher + PIN 
     });
     pOut = router.getState().outputs.find((o) => o.id === principal.id)!;
     expect(pOut.scene?.bible?.reference).toBe('San Juan 3:17');
+
+    // 6. Strict section separation: Media does NOT mix Honors, and Honors has its own endpoint + thumbnail!
+    const medRes = await fetch(`${baseUrl}/api/library?tab=media&kind=video`, {
+      headers: { 'X-Remote-Token': opAuth.token },
+    });
+    const medData = (await medRes.json()) as {
+      counts: { video: number; image: number };
+      assets: { id: string }[];
+    };
+    expect(medData.counts.video).toBe(1);
+    expect(medData.counts.image).toBe(0); // Honor image must NOT leak into Multimedia!
+    expect(medData.assets.map((a) => a.id)).toEqual(['asset-vid-promo']);
+
+    const honRes = await fetch(`${baseUrl}/api/library?tab=honors&section=honores`, {
+      headers: { 'X-Remote-Token': opAuth.token },
+    });
+    const honData = (await honRes.json()) as {
+      counts: { honores: number };
+      assets: { id: string; hasThumb: boolean }[];
+    };
+    expect(honData.counts.honores).toBe(1);
+    expect(honData.assets[0].id).toBe('asset-honor-mx');
+    expect(honData.assets[0].hasThumb).toBe(true);
+
+    // Authenticated thumbnail endpoint serves real PNG for image asset and 404 for video
+    const thumbOk = await fetch(
+      `${baseUrl}/api/asset-thumb?id=asset-honor-mx&token=${encodeURIComponent(opAuth.token)}`
+    );
+    expect(thumbOk.status).toBe(200);
+    expect(thumbOk.headers.get('content-type')).toBe('image/png');
+    const thumbVid = await fetch(
+      `${baseUrl}/api/asset-thumb?id=asset-vid-promo&token=${encodeURIComponent(opAuth.token)}`
+    );
+    expect(thumbVid.status).toBe(404);
   });
 });
