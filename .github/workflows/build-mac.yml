@@ -1,4 +1,4 @@
-name: Build macOS (Apple Silicon & Intel)
+name: Build macOS Universal (Apple Silicon & Intel)
 
 on:
   workflow_dispatch:
@@ -27,20 +27,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build Universal FFmpeg binary (arm64 + x64) for native AVI support
+        run: |
+          cp node_modules/ffmpeg-static/ffmpeg /tmp/ffmpeg-host
+          rm -f node_modules/ffmpeg-static/ffmpeg
+          OTHER_ARCH=$([ "$(uname -m)" = "arm64" ] && echo "x64" || echo "arm64")
+          npm_config_arch="$OTHER_ARCH" node node_modules/ffmpeg-static/install.js
+          mv node_modules/ffmpeg-static/ffmpeg /tmp/ffmpeg-other
+          lipo -create /tmp/ffmpeg-host /tmp/ffmpeg-other -output node_modules/ffmpeg-static/ffmpeg
+          chmod +x node_modules/ffmpeg-static/ffmpeg
+          lipo -info node_modules/ffmpeg-static/ffmpeg
+
       - name: Typecheck & Unit Tests
         run: |
           npm run typecheck
           npm test
 
-      - name: Build macOS DMG & ZIP (arm64 + x64)
+      - name: Build Universal macOS DMG & ZIP (Apple Silicon M1-M4+ & Intel)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist:mac
 
-      - name: Upload macOS Installers (.dmg and .zip)
+      - name: Upload Universal macOS Installers (.dmg and .zip)
         uses: actions/upload-artifact@v4
         with:
-          name: JA-Proyecciones-Lab-macOS
+          name: JA-Proyecciones-Lab-macOS-Universal
           path: |
             release/*.dmg
             release/*.zip

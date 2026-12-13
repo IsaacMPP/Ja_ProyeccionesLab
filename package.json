@@ -17,8 +17,9 @@
     "test:watch": "vitest",
     "dist:win": "npm run build && electron-builder --win nsis --x64",
     "dist:portable": "npm run build && electron-builder --win portable --x64",
-    "dist:mac": "npm run build && electron-builder --mac dmg zip --arm64 --x64",
-    "dist:mac-zip": "npm run build && electron-builder --mac zip --arm64 --x64"
+    "dist:mac": "npm run build && electron-builder --mac dmg zip --universal",
+    "dist:mac-zip": "npm run build && electron-builder --mac zip --universal",
+    "dist:mac-split": "npm run build && electron-builder --mac dmg zip --arm64 --x64"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",
@@ -77,19 +78,21 @@
       "icon": "build/icon.png",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSHighResolutionCapable": true,
+        "NSSupportsAutomaticGraphicsSwitching": true
+      },
       "target": [
         {
           "target": "dmg",
           "arch": [
-            "arm64",
-            "x64"
+            "universal"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "arm64",
-            "x64"
+            "universal"
           ]
         }
       ],
