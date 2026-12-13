@@ -7,6 +7,7 @@ import React, { useMemo, useState } from 'react';
 import type { Asset, ScenePayload, Settings } from '../../shared/types';
 import { buildAssetMediaUrl, buildSceneFromAsset } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
+import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 
 interface Props {
   settings: Settings;
@@ -29,6 +30,7 @@ export const FondosView: React.FC<Props> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | 'fondos' | 'logos'>('all');
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; asset: Asset } | null>(null);
 
   // Only visual images/videos (never audio like "Música previa") + visual deduplication of legacy copies
   const backgrounds = useMemo(() => {
@@ -111,6 +113,97 @@ export const FondosView: React.FC<Props> = ({
     onNotify(`«${asset.displayName}» quitado de Fondos y logos.`);
   };
 
+  const buildContextMenuItems = (asset: Asset): ContextMenuItem[] => {
+    const scene = buildSceneFromAsset(asset, 'contain');
+    const isDefaultLogo = settings.defaultLogoAssetId === asset.id;
+    const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
+    const items: ContextMenuItem[] = [
+      {
+        id: 'preview',
+        icon: '👁',
+        label: 'Preparar en Vista Previa',
+        onClick: () => onPrepareScene(scene),
+      },
+      {
+        id: 'publish',
+        icon: '▶',
+        label: 'Proyectar ahora',
+        onClick: () => onPublishScene(scene),
+      },
+      {
+        id: 'idle-bg',
+        icon: isIdleBg ? '✓' : '🖼',
+        label: isIdleBg
+          ? 'Quitar como Fondo de reposo'
+          : asset.mediaType === 'video'
+          ? 'Usar video como Fondo de reposo (bucle)'
+          : 'Usar como Fondo de reposo (fin de video)',
+        active: isIdleBg,
+        dividerBefore: true,
+        onClick: () => {
+          void (async () => {
+            if (isIdleBg) {
+              await onUpdateSettings({ defaultIdleBackgroundAssetId: null });
+              onNotify('Fondo de reposo desactivado.');
+            } else {
+              await onUpdateSettings({
+                defaultIdleBackgroundAssetId: asset.id,
+                hymnEndBehavior: 'idle-background',
+              });
+              onNotify(
+                `«${asset.displayName}» asignado como fondo de reposo${
+                  asset.mediaType === 'video' ? ' animado en bucle' : ''
+                }.`
+              );
+            }
+          })();
+        },
+      },
+      {
+        id: 'logo',
+        icon: isDefaultLogo ? '✓' : '✦',
+        label: isDefaultLogo
+          ? 'Quitar como Logo de salida'
+          : asset.mediaType === 'video'
+          ? 'Usar como Logo animado de salida'
+          : 'Usar como Logo de salida',
+        active: isDefaultLogo,
+        onClick: () => {
+          void (async () => {
+            if (isDefaultLogo) {
+              await onUpdateSettings({ defaultLogoAssetId: null });
+              onNotify('Logo personalizado restaurado.');
+            } else {
+              await onUpdateSettings({ defaultLogoAssetId: asset.id });
+              onNotify(
+                `«${asset.displayName}» definido como Logo${
+                  asset.mediaType === 'video' ? ' animado' : ''
+                } oficial.`
+              );
+            }
+          })();
+        },
+      },
+      {
+        id: 'reveal',
+        icon: '📂',
+        label: 'Mostrar archivo en carpeta',
+        dividerBefore: true,
+        onClick: () => void window.jaProyecciones.revealAssetInFolder(asset.id),
+      },
+    ];
+    if (asset.source !== 'catalog-22') {
+      items.push({
+        id: 'remove',
+        icon: '🗑',
+        label: 'Quitar de Fondos y logos',
+        danger: true,
+        onClick: () => void handleRemoveBackground(asset),
+      });
+    }
+    return items;
+  };
+
   return (
     <div className="module-shell">
       <div className="module-sticky-bar">
@@ -176,13 +269,109 @@ export const FondosView: React.FC<Props> = ({
               const isDefaultLogo = settings.defaultLogoAssetId === asset.id;
               const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
               const scene = buildSceneFromAsset(asset, 'contain');
-              return (
+              const buildContextMenuItems = (asset: Asset): ContextMenuItem[] => {
+    const scene = buildSceneFromAsset(asset, 'contain');
+    const isDefaultLogo = settings.defaultLogoAssetId === asset.id;
+    const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
+    const items: ContextMenuItem[] = [
+      {
+        id: 'preview',
+        icon: '👁',
+        label: 'Preparar en Vista Previa',
+        onClick: () => onPrepareScene(scene),
+      },
+      {
+        id: 'publish',
+        icon: '▶',
+        label: 'Proyectar ahora',
+        onClick: () => onPublishScene(scene),
+      },
+      {
+        id: 'idle-bg',
+        icon: isIdleBg ? '✓' : '🖼',
+        label: isIdleBg
+          ? 'Quitar como Fondo de reposo'
+          : asset.mediaType === 'video'
+          ? 'Usar video como Fondo de reposo (bucle)'
+          : 'Usar como Fondo de reposo (fin de video)',
+        active: isIdleBg,
+        dividerBefore: true,
+        onClick: () => {
+          void (async () => {
+            if (isIdleBg) {
+              await onUpdateSettings({ defaultIdleBackgroundAssetId: null });
+              onNotify('Fondo de reposo desactivado.');
+            } else {
+              await onUpdateSettings({
+                defaultIdleBackgroundAssetId: asset.id,
+                hymnEndBehavior: 'idle-background',
+              });
+              onNotify(
+                `«${asset.displayName}» asignado como fondo de reposo${
+                  asset.mediaType === 'video' ? ' animado en bucle' : ''
+                }.`
+              );
+            }
+          })();
+        },
+      },
+      {
+        id: 'logo',
+        icon: isDefaultLogo ? '✓' : '✦',
+        label: isDefaultLogo
+          ? 'Quitar como Logo de salida'
+          : asset.mediaType === 'video'
+          ? 'Usar como Logo animado de salida'
+          : 'Usar como Logo de salida',
+        active: isDefaultLogo,
+        onClick: () => {
+          void (async () => {
+            if (isDefaultLogo) {
+              await onUpdateSettings({ defaultLogoAssetId: null });
+              onNotify('Logo personalizado restaurado.');
+            } else {
+              await onUpdateSettings({ defaultLogoAssetId: asset.id });
+              onNotify(
+                `«${asset.displayName}» definido como Logo${
+                  asset.mediaType === 'video' ? ' animado' : ''
+                } oficial.`
+              );
+            }
+          })();
+        },
+      },
+      {
+        id: 'reveal',
+        icon: '📂',
+        label: 'Mostrar archivo en carpeta',
+        dividerBefore: true,
+        onClick: () => void window.jaProyecciones.revealAssetInFolder(asset.id),
+      },
+    ];
+    if (asset.source !== 'catalog-22') {
+      items.push({
+        id: 'remove',
+        icon: '🗑',
+        label: 'Quitar de Fondos y logos',
+        danger: true,
+        onClick: () => void handleRemoveBackground(asset),
+      });
+    }
+    return items;
+  };
+
+  return (
                 <div
                   key={asset.id}
                   className={`media-card ${isDefaultLogo || isIdleBg ? 'selected' : ''}`}
                   draggable
                   onDragStart={(e) => startDragItem(e, { kind: 'asset', assetId: asset.id }, asset.displayName)}
                   onDragEnd={endDragItem}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({ x: e.clientX, y: e.clientY, asset });
+                  }}
                 >
                   <div
                     className="media-thumb"
@@ -229,7 +418,7 @@ export const FondosView: React.FC<Props> = ({
                       >
                         ▶ Proyectar
                       </button>
-                      {asset.mediaType === 'image' && (
+                      {(asset.mediaType === 'image' || asset.mediaType === 'video') && (
                         <>
                           <button
                             className={`btn btn-xs ${isIdleBg ? 'btn-live' : ''}`}
@@ -243,11 +432,13 @@ export const FondosView: React.FC<Props> = ({
                                   hymnEndBehavior: 'idle-background',
                                 });
                                 onNotify(
-                                  `«${asset.displayName}» asignado como fondo de reposo y al terminar videos.`
+                                  `«${asset.displayName}» asignado como fondo de reposo${
+                                    asset.mediaType === 'video' ? ' animado en bucle' : ''
+                                  }.`
                                 );
                               }
                             }}
-                            title="Mostrar esta imagen automáticamente cuando termine un video o no haya escena en Programa"
+                            title="Mostrar esta imagen o video en bucle automáticamente cuando termine un video o no haya escena"
                           >
                             {isIdleBg ? '✓ Fondo reposo' : '🖼 Fondo reposo'}
                           </button>
@@ -255,7 +446,11 @@ export const FondosView: React.FC<Props> = ({
                             className={`btn btn-xs ${isDefaultLogo ? 'btn-active-toggle' : ''}`}
                             onClick={async () => {
                               await onUpdateSettings({ defaultLogoAssetId: asset.id });
-                              onNotify(`«${asset.displayName}» definido como Logo oficial por defecto.`);
+                              onNotify(
+                                `«${asset.displayName}» definido como Logo${
+                                  asset.mediaType === 'video' ? ' animado' : ''
+                                } por defecto.`
+                              );
                             }}
                           >
                             {isDefaultLogo ? '✓ Logo' : 'Usar Logo'}
@@ -280,6 +475,16 @@ export const FondosView: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          title={contextMenu.asset.displayName}
+          items={buildContextMenuItems(contextMenu.asset)}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </div>
   );
 };

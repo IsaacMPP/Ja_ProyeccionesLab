@@ -449,7 +449,9 @@ interface SceneRendererProps {
   textCleared?: boolean;
   showLogoOverlay?: boolean;
   logoUrl?: string | null;
+  logoMediaType?: 'image' | 'video' | null;
   idleBackgroundUrl?: string | null;
+  idleBackgroundMediaType?: 'image' | 'video' | null;
   identifyLabel?: string | null;
   /** True ONLY in real public output windows; false in Preview & Supervisor mirror */
   isPublicOutput?: boolean;
@@ -514,6 +516,7 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
   scene,
   textCleared = false,
   idleBackgroundUrl = null,
+  idleBackgroundMediaType = 'image',
   isPublicOutput = false,
   programOutputVisible = false,
   isPrivatePreview = false,
@@ -650,16 +653,36 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     }
   };
 
+  const renderIdleBackdrop = () => {
+    if (!idleBackgroundUrl) return null;
+    if (idleBackgroundMediaType === 'video') {
+      return (
+        <video
+          key={`idle-vid-${idleBackgroundUrl}`}
+          src={idleBackgroundUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      );
+    }
+    return (
+      <img
+        src={idleBackgroundUrl}
+        alt=""
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+      />
+    );
+  };
+
   const renderContent = () => {
     if (!scene || scene.type === 'empty' || scene.type === 'black') {
       if (scene?.type !== 'black' && !isPrivatePreview && idleBackgroundUrl) {
         return (
           <div style={{ width: '100%', height: '100%', background: '#000', position: 'relative' }}>
-            <img
-              src={idleBackgroundUrl}
-              alt=""
-              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-            />
+            {renderIdleBackdrop()}
           </div>
         );
       }
@@ -731,13 +754,7 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     if (scene.type === 'asset-audio' && scene.mediaUrl) {
       return (
         <div style={{ width: '100%', height: '100%', background: '#040a14', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', position: 'relative' }}>
-          {!isPrivatePreview && idleBackgroundUrl && (
-            <img
-              src={idleBackgroundUrl}
-              alt=""
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-            />
-          )}
+          {!isPrivatePreview && idleBackgroundUrl && renderIdleBackdrop()}
           {(isPublicOutput || isPrivatePreview) && (
             <audio
               key={scene.mediaUrl}
@@ -1307,7 +1324,9 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
     isBlack = false,
     showLogoOverlay = false,
     logoUrl = null,
+    logoMediaType = 'image',
     idleBackgroundUrl = null,
+    idleBackgroundMediaType = 'image',
     identifyLabel = null,
     isPublicOutput = false,
     isPrivatePreview = false,
@@ -1432,6 +1451,7 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
                 scene={outgoing.scene}
                 textCleared={outgoing.textCleared}
                 idleBackgroundUrl={outgoing.idleBackgroundUrl}
+                idleBackgroundMediaType={idleBackgroundMediaType}
                 isPublicOutput={false}
                 isPrivatePreview={false}
                 outputMuted={true}
@@ -1456,24 +1476,47 @@ export const SceneRenderer: React.FC<SceneRendererProps> = (props) => {
           </div>
         </div>
 
-        {/* Independent Authorized Logo Overlay Layer with smooth fade */}
+        {/* Independent Authorized Logo Overlay Layer (static image OR animated video loop!) */}
         {logoUrl && (
-          <img
-            src={logoUrl}
-            alt=""
-            style={{
-              position: 'absolute',
-              top: '4.5%',
-              right: '4.5%',
-              width: '11%',
-              height: '16%',
-              objectFit: 'contain',
-              pointerEvents: 'none',
-              zIndex: 50,
-              opacity: showLogoOverlay && !isBlack ? 1 : 0,
-              transition: transitionMs > 0 ? `opacity ${transitionMs}ms ease` : 'none',
-            }}
-          />
+          logoMediaType === 'video' ? (
+            <video
+              key={`logo-vid-${logoUrl}`}
+              src={logoUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              style={{
+                position: 'absolute',
+                top: '4.5%',
+                right: '4.5%',
+                width: '13%',
+                height: '18%',
+                objectFit: 'contain',
+                pointerEvents: 'none',
+                zIndex: 50,
+                opacity: showLogoOverlay && !isBlack ? 1 : 0,
+                transition: transitionMs > 0 ? `opacity ${transitionMs}ms ease` : 'none',
+              }}
+            />
+          ) : (
+            <img
+              src={logoUrl}
+              alt=""
+              style={{
+                position: 'absolute',
+                top: '4.5%',
+                right: '4.5%',
+                width: '11%',
+                height: '16%',
+                objectFit: 'contain',
+                pointerEvents: 'none',
+                zIndex: 50,
+                opacity: showLogoOverlay && !isBlack ? 1 : 0,
+                transition: transitionMs > 0 ? `opacity ${transitionMs}ms ease` : 'none',
+              }}
+            />
+          )
         )}
 
         {/* Reversible Black Shutter */}

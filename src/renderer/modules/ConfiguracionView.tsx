@@ -14,6 +14,7 @@ import type {
   Settings,
 } from '../../shared/types';
 import { createDefaultSettings } from '../../shared/utils';
+import jaLogoOficial from '../assets/ja-logo-oficial.png';
 
 type ConfigTab =
   | 'pantallas'
@@ -24,7 +25,8 @@ type ConfigTab =
   | 'marca'
   | 'atajos'
   | 'datos'
-  | 'diagnostico';
+  | 'diagnostico'
+  | 'acerca';
 
 const TABS: { id: ConfigTab; icon: string; label: string; keywords: string }[] = [
   { id: 'pantallas', icon: '🖥', label: 'Pantallas', keywords: 'proyector monitor resolucion salida hdmi spacedesk' },
@@ -32,10 +34,11 @@ const TABS: { id: ConfigTab; icon: string; label: string; keywords: string }[] =
   { id: 'bibliotecas', icon: '📁', label: 'Bibliotecas', keywords: 'carpetas portable usb himnario multimedia sincronizar' },
   { id: 'biblias', icon: '📖', label: 'Biblias', keywords: 'fsb json csv importar traduccion version' },
   { id: 'reproduccion', icon: '▶', label: 'Reproducción', keywords: 'transicion fundido corte doble clic fin himno fondo video' },
-  { id: 'marca', icon: '🎨', label: 'Marca y diseños', keywords: 'icono logo fondo reposo background tema contraste apariencia' },
+  { id: 'marca', icon: '🎨', label: 'Marca y diseños', keywords: 'icono logo fondo reposo background video animado tema contraste apariencia' },
   { id: 'atajos', icon: '⌨', label: 'Atajos', keywords: 'teclado f9 f10 flechas acceso rapido' },
   { id: 'datos', icon: '💾', label: 'Datos y respaldo', keywords: 'sqlite carpeta datos backup portable' },
   { id: 'diagnostico', icon: '🩺', label: 'Diagnóstico', keywords: 'reporte error log copiar escaneo' },
+  { id: 'acerca', icon: 'ℹ', label: 'Acerca de', keywords: 'acerca de autor creador isaac manuel perez pavia historia proposito iglesia cabina version' },
 ];
 
 interface Props {
@@ -568,11 +571,22 @@ export const ConfiguracionView: React.FC<Props> = ({
                 }}
               >
                 {settings.defaultIdleBackgroundAssetId ? (
-                  <img
-                    src={`ja-media://asset/${encodeURIComponent(settings.defaultIdleBackgroundAssetId)}`}
-                    alt="Fondo de reposo"
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  />
+                  liveState.outputs.some((o) => o.idleBackgroundMediaType === 'video') ? (
+                    <video
+                      src={`ja-media://asset/${encodeURIComponent(settings.defaultIdleBackgroundAssetId)}`}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <img
+                      src={`ja-media://asset/${encodeURIComponent(settings.defaultIdleBackgroundAssetId)}`}
+                      alt="Fondo de reposo"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  )
                 ) : (
                   <span className="muted" style={{ fontSize: 10.5, textAlign: 'center', padding: 4 }}>
                     Sin fondo
@@ -594,7 +608,7 @@ export const ConfiguracionView: React.FC<Props> = ({
                       onNotify(`Fondo de reposo «${picked.displayName}» asignado.`);
                     }}
                   >
-                    🖼 Elegir imagen de fondo...
+                    🖼 Elegir imagen o video de fondo...
                   </button>
                   <button
                     className="btn btn-sm"
@@ -608,7 +622,7 @@ export const ConfiguracionView: React.FC<Props> = ({
                   </button>
                 </div>
                 <span className="muted" style={{ fontSize: 11.5 }}>
-                  Esta imagen se mostrará con fundido suave al terminar cualquier video/himno o cuando Programa esté vacío (el botón <strong>Negro F10</strong> siempre conserva prioridad). También puedes asignarla con 1 clic desde el módulo <strong>Fondos</strong>.
+                  Esta imagen o video en bucle silencioso se mostrará con fundido suave al terminar cualquier video/himno o cuando Programa esté vacío (el botón <strong>Negro F10</strong> siempre conserva prioridad). También puedes asignarlo con clic derecho desde <strong>Multimedia</strong> o en <strong>Fondos</strong>.
                 </span>
               </div>
             </div>
@@ -783,6 +797,118 @@ export const ConfiguracionView: React.FC<Props> = ({
           >
             {buildDiagnosticReport()}
           </pre>
+        </div>
+      )}
+
+      {/* 10. ACERCA DE */}
+      {tab === 'acerca' && (
+        <div className="col" style={{ gap: 12 }}>
+          <div
+            className="panel"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 16,
+              flexWrap: 'wrap',
+              background:
+                'linear-gradient(135deg, rgba(27, 117, 188, 0.22) 0%, rgba(6, 18, 36, 0.92) 70%)',
+              borderColor: 'rgba(255, 209, 0, 0.35)',
+            }}
+          >
+            <img
+              src={appInfo?.customIconUrl || jaLogoOficial}
+              alt="JA Proyecciones Lab"
+              style={{
+                width: 68,
+                height: 68,
+                borderRadius: 14,
+                objectFit: 'contain',
+                background: 'rgba(255,255,255,0.06)',
+                border: '1.5px solid rgba(255, 209, 0, 0.45)',
+                padding: 6,
+                flexShrink: 0,
+              }}
+            />
+            <div className="col" style={{ gap: 4, flex: 1, minWidth: 220 }}>
+              <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
+                <strong style={{ fontSize: 18, color: '#FFFFFF' }}>JA Proyecciones Lab</strong>
+                <span className="badge badge-gold">v{appInfo?.version ?? '1.25.0'}</span>
+                <span className="badge">
+                  {appInfo?.platform === 'darwin' ? 'macOS' : 'Windows'} ·{' '}
+                  {appInfo?.isPortable ? 'Portable' : 'Escritorio'}
+                </span>
+              </div>
+              <div style={{ fontSize: 12.5, color: '#CBDFF5' }}>
+                Consola profesional de proyección y multimedia para la cabina audiovisual de la iglesia.
+              </div>
+              <div style={{ fontSize: 12.5, marginTop: 2 }}>
+                <span className="muted">Creado y desarrollado por: </span>
+                <strong style={{ color: 'var(--accent-gold)' }}>Isaac Manuel Pérez Pavía</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="panel col" style={{ gap: 8 }}>
+            <strong style={{ fontSize: 13.5, color: 'var(--accent-gold)' }}>
+              ¿Por qué nació este proyecto?
+            </strong>
+            <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6, color: 'var(--text-primary)' }}>
+              <strong>JA Proyecciones Lab</strong> fue creado por{' '}
+              <strong>Isaac Manuel Pérez Pavía</strong> bajo la necesidad real de que quienes están
+              a cargo de la cabina audiovisual cuenten con una herramienta dedicada, práctica y
+              confiable que les sirva y les sea de ayuda para proyectar todos los contenidos de la
+              iglesia —cultos regulares, escuela sabática, sociedad de jóvenes, investiduras y
+              programas especiales— con orden, estabilidad y sin complicaciones técnicas.
+            </p>
+          </div>
+
+          <div className="panel col" style={{ gap: 8 }}>
+            <strong style={{ fontSize: 13.5, color: '#7CC4FA' }}>
+              ¿En qué consiste el sistema?
+            </strong>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                gap: 8,
+                fontSize: 12,
+                lineHeight: 1.5,
+              }}
+            >
+              <div style={{ background: '#07172E', border: '1px solid var(--border-subtle)', borderRadius: 8, padding: 10 }}>
+                <div style={{ fontWeight: 700, color: '#FFD100', marginBottom: 3 }}>
+                  🖥 Multipantalla y fundido real
+                </div>
+                <div className="muted">
+                  Vista Previa aislada y salida En Vivo independiente con transiciones de fundido suave A/B, continuidad de audio/video al cerrar y reabrir pantalla, Logo JA y Negro de emergencia (F10).
+                </div>
+              </div>
+              <div style={{ background: '#07172E', border: '1px solid var(--border-subtle)', borderRadius: 8, padding: 10 }}>
+                <div style={{ fontWeight: 700, color: '#FFD100', marginBottom: 3 }}>
+                  📖 Biblia offline inteligente
+                </div>
+                <div className="muted">
+                  Compatible con archivos .fsb, .json y .csv, búsqueda por nombre completo y rangos (ej. Juan 3:15-18), cuadrícula lado a lado para pantallas 720p/1080p y editor visual en vivo.
+                </div>
+              </div>
+              <div style={{ background: '#07172E', border: '1px solid var(--border-subtle)', borderRadius: 8, padding: 10 }}>
+                <div style={{ fontWeight: 700, color: '#FFD100', marginBottom: 3 }}>
+                  🎬 Multimedia, Himnario y .AVI nativo
+                </div>
+                <div className="muted">
+                  Himnario Adventista (613+), Cantos JA, soporte integrado para videos .mp4/.avi sin instalar códecs externos, fondos y logos animados en bucle, deduplicación por contenido y arrastre directo de archivos.
+                </div>
+              </div>
+              <div style={{ background: '#07172E', border: '1px solid var(--border-subtle)', borderRadius: 8, padding: 10 }}>
+                <div style={{ fontWeight: 700, color: '#FFD100', marginBottom: 3 }}>
+                  ▶ YouTube, Presentaciones y Ceremonias
+                </div>
+                <div className="muted">
+                  Biblioteca visual de YouTube con control en vivo y modo Solo Audio, soporte offline de PowerPoint/PDF con mando a distancia, Programas de culto, Listas musicales, Clubes JA y modo Portable USB.
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
         </div>

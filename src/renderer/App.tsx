@@ -2,7 +2,7 @@
 // JA PROYECCIONES LAB — Root Console Shell (Sección 2.1 Gemini Layout)
 // =============================================================================
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Asset,
   BibleStyleConfig,
@@ -134,6 +134,8 @@ export const App: React.FC = () => {
   const [plantillasTab, setPlantillasTab] = useState<'culto' | 'ideales-umse'>('culto');
   const [manualPage, setManualPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
+  const [osFileDragActive, setOsFileDragActive] = useState(false);
+  const osDragDepthRef = useRef(0);
 
   const [appInfo, setAppInfo] = useState<{
     version: string;
@@ -664,6 +666,102 @@ export const App: React.FC = () => {
     setActiveModule('manual');
   };
 
+  // Global OS Drag & Drop file importer (Windows Explorer / macOS Finder -> JA Proyecciones Lab)
+  const isExternalOsFileDrag = (e: React.DragEvent): boolean => {
+    const types = Array.from(e.dataTransfer?.types ?? []);
+    return types.includes('Files') && !types.includes('application/x-ja-proyecciones-item');
+  };
+
+  const handleOsDragEnter = (e: React.DragEvent) => {
+    if (!isExternalOsFileDrag(e)) return;
+    e.preventDefault();
+    osDragDepthRef.current += 1;
+    setOsFileDragActive(true);
+  };
+
+  const handleOsDragOver = (e: React.DragEvent) => {
+    if (!isExternalOsFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleOsDragLeave = (e: React.DragEvent) => {
+    if (!isExternalOsFileDrag(e)) return;
+    e.preventDefault();
+    osDragDepthRef.current = Math.max(0, osDragDepthRef.current - 1);
+    if (osDragDepthRef.current === 0) setOsFileDragActive(false);
+  };
+
+  const handleOsFileDrop = async (e: React.DragEvent) => {
+    if (!isExternalOsFileDrag(e)) return;
+    e.preventDefault();
+    osDragDepthRef.current = 0;
+    setOsFileDragActive(false);
+
+    const droppedFiles = Array.from(e.dataTransfer?.files ?? []);
+    const paths = droppedFiles
+      .map((f) => window.jaProyecciones.getPathForFile(f))
+      .filter((p): p is string => Boolean(p && p.trim().length > 0));
+
+    if (paths.length === 0) {
+      notify('No se detectaron rutas locales válidas al soltar archivos.');
+      return;
+    }
+
+    const pptxPaths = paths.filter((p) => /\.(pptx|ppt|ppsx|odp)$/i.test(p));
+    const mediaPaths = paths.filter((p) => !/\.(pptx|ppt|ppsx|odp)$/i.test(p));
+
+    let importedCount = 0;
+    let pptxCount = 0;
+
+    if (pptxPaths.length > 0) {
+      for (const fp of pptxPaths) {
+        const res = await window.jaProyecciones.importPowerPointFile(fp);
+        if (!res.canceled && !res.error) pptxCount++;
+      }
+    }
+
+    if (mediaPaths.length > 0) {
+      const targetFondos = activeModule === 'fondos';
+      const targetDocs = activeModule === 'presentaciones' && mediaPaths.every((p) => /\.pdf$/i.test(p));
+      const added = await window.jaProyecciones.importMediaFiles({
+        mode: targetFondos || targetDocs ? 'copy' : 'link',
+        category: targetFondos ? 'fondos' : targetDocs ? 'documentos' : undefined,
+        source: targetFondos ? 'background' : 'imported',
+        filePaths: mediaPaths,
+      });
+      importedCount = added.length;
+    }
+
+    if (importedCount > 0 || pptxCount > 0) {
+      const [nextAssets, nextSlides] = await Promise.all([
+        window.jaProyecciones.listAssets(),
+        window.jaProyecciones.listSlides(),
+      ]);
+      setAssets(nextAssets);
+      setSlides(nextSlides);
+      if (pptxCount > 0 && importedCount === 0) {
+        setActiveModule('presentaciones');
+        notify(`${pptxCount} presentación(es) PowerPoint importada(s) al soltar.`);
+      } else if (activeModule === 'inicio' && importedCount > 0) {
+        setActiveModule('multimedia');
+        notify(`${importedCount} archivo(s) multimedia agregado(s) al sistema.`);
+      } else {
+        const destLabel =
+          activeModule === 'fondos'
+            ? 'Fondos y logos'
+            : activeModule === 'presentaciones'
+            ? 'Presentaciones'
+            : 'Multimedia';
+        notify(
+          `${importedCount + pptxCount} archivo(s) procesado(s) en ${destLabel} (duplicados reutilizados automáticamente).`
+        );
+      }
+    } else {
+      notify('Ninguno de los archivos soltados es un formato compatible (MP4, AVI, WebM, PNG, JPG, MP3, WAV, PDF, PPTX).');
+    }
+  };
+
   if (!liveState) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
@@ -682,7 +780,48 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      onDragEnter={handleOsDragEnter}
+      onDragOver={handleOsDragOver}
+      onDragLeave={handleOsDragLeave}
+      onDrop={(e) => void handleOsFileDrop(e)}
+    >
+      {osFileDragActive && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10050,
+            background: 'rgba(6, 18, 36, 0.86)',
+            backdropFilter: 'blur(6px)',
+            border: '3px dashed var(--accent-gold)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            pointerEvents: 'none',
+            textAlign: 'center',
+            padding: 24,
+          }}
+        >
+          <div style={{ fontSize: 44 }}>📂</div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: '#FFFFFF' }}>
+            Suelta tus archivos para agregarlos a{' '}
+            <span style={{ color: 'var(--accent-gold)' }}>
+              {activeModule === 'fondos'
+                ? 'Fondos y Logos'
+                : activeModule === 'presentaciones'
+                ? 'Presentaciones'
+                : 'Multimedia'}
+            </span>
+          </div>
+          <div style={{ fontSize: 13, color: '#CBDFF5' }}>
+            Videos (MP4, AVI, WebM, MOV), Imágenes (PNG, JPG, WebP), Audios (MP3, WAV), PDF y PowerPoint (PPTX)
+          </div>
+        </div>
+      )}
       {/* Persistent Single Global Solo Audio Controller */}
       <SoloAudioController
         liveState={liveState}
@@ -1051,6 +1190,9 @@ export const App: React.FC = () => {
                 ]);
                 setSettings(stg);
                 setAssets(asList);
+              }}
+              onUpdateSettings={async (patch) => {
+                setSettings(await window.jaProyecciones.updateSettings(patch));
               }}
               onPrepareScene={handlePrepareScene}
               onPublishScene={handlePublishScene}

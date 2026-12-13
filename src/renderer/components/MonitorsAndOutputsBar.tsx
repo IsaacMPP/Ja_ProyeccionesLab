@@ -111,6 +111,12 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
   const logoAsset = effectiveLogoId ? assetsById.get(effectiveLogoId) : undefined;
   const logoUrl =
     logoAsset?.status === 'available' ? buildAssetMediaUrl(logoAsset.id) : jaLogoOficial;
+  const logoMediaType: 'image' | 'video' =
+    logoAsset?.status === 'available' && logoAsset.mediaType === 'video'
+      ? 'video'
+      : inspectedOutput?.logoMediaType === 'video'
+      ? 'video'
+      : 'image';
 
   const effectiveIdleBgId = inspectedOutput?.idleBackgroundAssetId ?? null;
   const idleBgAsset = effectiveIdleBgId ? assetsById.get(effectiveIdleBgId) : undefined;
@@ -118,6 +124,10 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
     effectiveIdleBgId && (!idleBgAsset || idleBgAsset.status === 'available')
       ? buildAssetMediaUrl(effectiveIdleBgId)
       : null;
+  const idleBackgroundMediaType: 'image' | 'video' =
+    idleBgAsset?.mediaType === 'video' || inspectedOutput?.idleBackgroundMediaType === 'video'
+      ? 'video'
+      : 'image';
 
   const isPreviewVideo = liveState.previewScene?.type === 'asset-video';
   const isPreviewYouTube = liveState.previewScene?.type === 'youtube';
@@ -680,7 +690,9 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                   textCleared={inspectedOutput?.textCleared}
                   showLogoOverlay={inspectedOutput?.showLogoOverlay}
                   logoUrl={logoUrl}
+                  logoMediaType={logoMediaType}
                   idleBackgroundUrl={idleBackgroundUrl}
+                  idleBackgroundMediaType={idleBackgroundMediaType}
                   isPublicOutput={false}
                   programOutputVisible={Boolean(inspectedOutput?.visible)}
                   isPrivatePreview={false}
@@ -966,7 +978,9 @@ export const MonitorsAndOutputsBar: React.FC<Props> = ({
                 textCleared={inspectedOutput?.textCleared}
                 showLogoOverlay={inspectedOutput?.showLogoOverlay}
                 logoUrl={logoUrl}
+                logoMediaType={logoMediaType}
                 idleBackgroundUrl={idleBackgroundUrl}
+                idleBackgroundMediaType={idleBackgroundMediaType}
                 isPublicOutput={false}
                 programOutputVisible={Boolean(inspectedOutput?.visible)}
                 isPrivatePreview={false}

@@ -50,6 +50,8 @@ export interface JaProyeccionesAPI {
     manualPdfUrl: string | null;
     recoveredFromSession: boolean;
   }>;
+  /** Safely resolves physical OS file path for dragged-and-dropped File objects (Electron 32+ sandbox) */
+  getPathForFile: (file: File) => string;
 
   // Portable Internal Folders & Custom App Icon
   openPortableFolder: (subfolder?: string) => Promise<void>;

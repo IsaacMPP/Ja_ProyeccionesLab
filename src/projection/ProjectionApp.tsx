@@ -88,7 +88,9 @@ export const ProjectionApp: React.FC = () => {
         textCleared={myOutput?.textCleared ?? false}
         showLogoOverlay={myOutput?.showLogoOverlay ?? false}
         logoUrl={logoUrl}
+        logoMediaType={myOutput?.logoAssetId ? (myOutput.logoMediaType ?? 'image') : 'image'}
         idleBackgroundUrl={idleBackgroundUrl}
+        idleBackgroundMediaType={myOutput?.idleBackgroundMediaType ?? 'image'}
         identifyLabel={
           myOutput?.identifyOverlay
             ? `${myOutput.label} · ${myOutput.role.toUpperCase()} (${myOutput.width}×${myOutput.height})`

@@ -1,9 +1,16 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { JaProyeccionesAPI } from '../shared/ipc';
 import type { LiveState } from '../shared/types';
 
 const api: JaProyeccionesAPI = {
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
+  getPathForFile: (file: File) => {
+    try {
+      return webUtils.getPathForFile(file) || '';
+    } catch {
+      return '';
+    }
+  },
   openPortableFolder: (subfolder) => ipcRenderer.invoke('app:openPortableFolder', subfolder),
   syncPortableFolders: () => ipcRenderer.invoke('app:syncPortableFolders'),
   pickCustomAppIcon: () => ipcRenderer.invoke('app:pickCustomAppIcon'),

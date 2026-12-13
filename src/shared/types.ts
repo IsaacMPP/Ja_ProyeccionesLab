@@ -489,7 +489,9 @@ export interface OutputState {
   isFrozen: boolean;
   showLogoOverlay: boolean;
   logoAssetId: string | null;
+  logoMediaType?: 'image' | 'video' | null;
   idleBackgroundAssetId?: string | null;
+  idleBackgroundMediaType?: 'image' | 'video' | null;
   textCleared: boolean;
   transitionMs: number;
   muted: boolean;

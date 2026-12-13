@@ -951,6 +951,12 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('settings:get', () => db.getSettings());
+  const resolveVisualMediaKind = (assetId: string | null | undefined): 'image' | 'video' | null => {
+    if (!assetId) return null;
+    const asset = db.getAsset(assetId);
+    if (!asset) return 'image';
+    return asset.mediaType === 'video' ? 'video' : 'image';
+  };
   ipcMain.handle('settings:update', (_evt, patch: Partial<Settings>) => {
     const updated = db.updateSettings(patch);
     if (patch.transitionMs !== undefined) router.setTransitionMs(patch.transitionMs);
@@ -959,9 +965,17 @@ function registerIpcHandlers(): void {
       router.controlSoloAudio({ action: 'duck-policy', duckPolicy: patch.bgmDuckPolicy });
     }
     if (patch.hymnEndBehavior !== undefined) router.setHymnEndBehavior(patch.hymnEndBehavior);
-    if (patch.defaultLogoAssetId !== undefined) router.setDefaultLogo(patch.defaultLogoAssetId ?? null);
+    if (patch.defaultLogoAssetId !== undefined) {
+      router.setDefaultLogo(
+        patch.defaultLogoAssetId ?? null,
+        resolveVisualMediaKind(patch.defaultLogoAssetId)
+      );
+    }
     if (patch.defaultIdleBackgroundAssetId !== undefined) {
-      router.setDefaultIdleBackground(patch.defaultIdleBackgroundAssetId ?? null);
+      router.setDefaultIdleBackground(
+        patch.defaultIdleBackgroundAssetId ?? null,
+        resolveVisualMediaKind(patch.defaultIdleBackgroundAssetId)
+      );
     }
     broadcastDataChanged('settings');
     return updated;
@@ -1998,14 +2012,23 @@ function registerIpcHandlers(): void {
     const parent = getDialogParentWindow();
     if (!parent) return null;
     const res = await dialog.showOpenDialog(parent, {
-      title: 'Elegir imagen de fondo (PNG / JPG / WebP)',
+      title: 'Elegir imagen o video de fondo (PNG / JPG / WebP / MP4 / WebM / AVI)',
       properties: ['openFile'],
-      filters: [{ name: 'Imágenes de fondo', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      filters: [
+        {
+          name: 'Imágenes y videos de fondo',
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'm4v', 'webm', 'mov', 'avi', 'mkv'],
+        },
+      ],
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     const filePath = res.filePaths[0];
     const check = validateExplicitFilePath(filePath);
     if (!check.ok || !check.resolvedPath) return null;
+
+    const ext = path.extname(check.resolvedPath);
+    const det = detectMediaTypeFromExtension(ext);
+    const targetMediaType: Asset['mediaType'] = det.mediaType === 'video' ? 'video' : 'image';
 
     const existingAssets = db.listAssets();
     const { duplicate, contentHash } = findExistingDuplicateAsset(
@@ -2015,7 +2038,7 @@ function registerIpcHandlers(): void {
         const r = resolveAssetPhysicalPath(a);
         return r.ok && r.filePath ? r.filePath : null;
       },
-      { category: 'fondos', source: 'background', mediaType: 'image' }
+      { category: 'fondos', source: 'background', mediaType: targetMediaType }
     );
     if (duplicate) {
       const nextTags = Array.from(new Set([...duplicate.tags, 'fondo']));
@@ -2026,8 +2049,6 @@ function registerIpcHandlers(): void {
       });
     }
 
-    const ext = path.extname(check.resolvedPath);
-    const det = detectMediaTypeFromExtension(ext);
     const stat = fs.statSync(check.resolvedPath);
     const asset: Asset = {
       id: generateId('bg'),
@@ -2036,8 +2057,8 @@ function registerIpcHandlers(): void {
       displayName: path.basename(check.resolvedPath, ext),
       externalPath: check.resolvedPath,
       mimeType: det.mimeType,
-      mediaType: 'image',
-      tags: ['fondo', 'biblia'],
+      mediaType: targetMediaType,
+      tags: ['fondo', targetMediaType],
       fileSize: stat.size,
       mtimeMs: stat.mtimeMs,
       contentHash,
@@ -2103,7 +2124,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   // 1. Show Adobe / FreeShow-style JA Splash Window immediately (<100ms, crucial on USB!)
   const splash = createSplashWindow({
-    version: app.getVersion() || '1.24.0',
+    version: app.getVersion() || '1.25.0',
     isPortable: portableLayout.isPortable,
     iconPath: getEffectiveAppIconPath(),
   });
@@ -2121,6 +2142,13 @@ app.whenReady().then(async () => {
   const settings = db.getSettings();
   splash.setProgress(64, 'Detectando pantallas y salidas de proyección...');
 
+  const initLogoAsset = settings.defaultLogoAssetId
+    ? db.getAsset(settings.defaultLogoAssetId)
+    : null;
+  const initIdleAsset = settings.defaultIdleBackgroundAssetId
+    ? db.getAsset(settings.defaultIdleBackgroundAssetId)
+    : null;
+
   router = new OutputRouter({
     displays: getAllDisplayInfos(),
     preferredPrincipalDisplayId: settings.preferredPrincipalDisplayId,
@@ -2129,7 +2157,14 @@ app.whenReady().then(async () => {
     soloAudioVolume: settings.soloAudioVolume,
     bgmDuckPolicy: settings.bgmDuckPolicy,
     defaultLogoAssetId: settings.defaultLogoAssetId,
+    defaultLogoMediaType: initLogoAsset?.mediaType === 'video' ? 'video' : 'image',
     defaultIdleBackgroundAssetId: settings.defaultIdleBackgroundAssetId ?? null,
+    defaultIdleBackgroundMediaType:
+      settings.defaultIdleBackgroundAssetId
+        ? initIdleAsset?.mediaType === 'video'
+          ? 'video'
+          : 'image'
+        : null,
     hymnEndBehavior: settings.hymnEndBehavior,
   });
 

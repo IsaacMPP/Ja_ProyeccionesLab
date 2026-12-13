@@ -44,7 +44,9 @@ export class OutputRouter {
   private state: LiveState;
   private listeners = new Set<(state: LiveState) => void>();
   private defaultLogoAssetId: string | null;
+  private defaultLogoMediaType: 'image' | 'video' | null;
   private defaultIdleBackgroundAssetId: string | null;
+  private defaultIdleBackgroundMediaType: 'image' | 'video' | null;
   private hymnEndBehavior: HymnEndBehavior;
   /** AUD-02 / A-AUD-03: Tracks exact Principal video session temporarily muted by Solo Audio */
   private soloMutedPrincipalSessionId: string | null = null;
@@ -57,11 +59,15 @@ export class OutputRouter {
     soloAudioVolume?: number;
     bgmDuckPolicy?: BgmDuckPolicy;
     defaultLogoAssetId?: string | null;
+    defaultLogoMediaType?: 'image' | 'video' | null;
     defaultIdleBackgroundAssetId?: string | null;
+    defaultIdleBackgroundMediaType?: 'image' | 'video' | null;
     hymnEndBehavior?: HymnEndBehavior;
   } = {}) {
     this.defaultLogoAssetId = opts.defaultLogoAssetId ?? 'logos.ja';
+    this.defaultLogoMediaType = opts.defaultLogoMediaType ?? 'image';
     this.defaultIdleBackgroundAssetId = opts.defaultIdleBackgroundAssetId ?? null;
+    this.defaultIdleBackgroundMediaType = opts.defaultIdleBackgroundMediaType ?? null;
     this.hymnEndBehavior = opts.hymnEndBehavior ?? 'hold-last-frame';
 
     const initialOutputs = this.buildInitialOutputs(
@@ -143,7 +149,9 @@ export class OutputRouter {
         isFrozen: false,
         showLogoOverlay: false,
         logoAssetId: this.defaultLogoAssetId,
+        logoMediaType: this.defaultLogoMediaType,
         idleBackgroundAssetId: this.defaultIdleBackgroundAssetId,
+        idleBackgroundMediaType: this.defaultIdleBackgroundMediaType,
         textCleared: false,
         transitionMs,
         muted: role !== 'principal', // ONLY Principal emits audio by default (T04)
@@ -176,7 +184,9 @@ export class OutputRouter {
         isFrozen: false,
         showLogoOverlay: false,
         logoAssetId: this.defaultLogoAssetId,
+        logoMediaType: this.defaultLogoMediaType,
         idleBackgroundAssetId: this.defaultIdleBackgroundAssetId,
+        idleBackgroundMediaType: this.defaultIdleBackgroundMediaType,
         textCleared: false,
         transitionMs,
         muted: false,
@@ -1102,22 +1112,29 @@ export class OutputRouter {
     this.hymnEndBehavior = behavior;
   }
 
-  setDefaultLogo(assetId: string | null): LiveState {
+  setDefaultLogo(assetId: string | null, mediaType: 'image' | 'video' | null = 'image'): LiveState {
     this.defaultLogoAssetId = assetId;
+    this.defaultLogoMediaType = assetId ? mediaType : null;
     return this.commit({
       outputs: this.state.outputs.map((o) => ({
         ...o,
         logoAssetId: assetId,
+        logoMediaType: assetId ? mediaType : null,
       })),
     });
   }
 
-  setDefaultIdleBackground(assetId: string | null): LiveState {
+  setDefaultIdleBackground(
+    assetId: string | null,
+    mediaType: 'image' | 'video' | null = 'image'
+  ): LiveState {
     this.defaultIdleBackgroundAssetId = assetId;
+    this.defaultIdleBackgroundMediaType = assetId ? mediaType : null;
     return this.commit({
       outputs: this.state.outputs.map((o) => ({
         ...o,
         idleBackgroundAssetId: assetId,
+        idleBackgroundMediaType: assetId ? mediaType : null,
       })),
     });
   }

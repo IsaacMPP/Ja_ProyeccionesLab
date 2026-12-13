@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset, HymnalMediaItem, ScenePayload, Settings } from '../../shared/types';
 import { buildAssetMediaUrl, buildSceneFromAsset } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
+import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 
 const EXCLUDED_FROM_MULTIMEDIA_CATEGORIES = new Set<Asset['category']>([
   'aventureros',
@@ -32,6 +33,7 @@ interface Props {
   assets: Asset[];
   hymnalItems: HymnalMediaItem[];
   onRefreshAssets: () => Promise<void>;
+  onUpdateSettings?: (patch: Partial<Settings>) => Promise<void>;
   onPrepareScene: (scene: ScenePayload) => void;
   onPublishScene: (scene: ScenePayload) => void;
   onPlaySoloAudio: (opts: { assetId: string; mediaUrl: string; title: string }) => void;
@@ -119,6 +121,7 @@ export const MultimediaView: React.FC<Props> = ({
   assets,
   hymnalItems,
   onRefreshAssets,
+  onUpdateSettings,
   onPrepareScene,
   onPublishScene,
   onPlaySoloAudio,
@@ -134,6 +137,183 @@ export const MultimediaView: React.FC<Props> = ({
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'recent'>('name');
   const [busy, setBusy] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; asset: Asset } | null>(null);
+
+  const openAssetContextMenu = (e: React.MouseEvent, asset: Asset) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ x: e.clientX, y: e.clientY, asset });
+  };
+
+  const buildContextMenuItems = (asset: Asset): ContextMenuItem[] => {
+    const mediaUrl = buildAssetMediaUrl(asset.id);
+    const scene = buildSceneFromAsset(asset, settings.defaultAspectFit);
+    const isVisual = asset.mediaType === 'image' || asset.mediaType === 'video';
+    const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
+    const isLogo = settings.defaultLogoAssetId === asset.id;
+    const isAlsoInFondos = asset.tags.includes('fondo');
+
+    const items: ContextMenuItem[] = [
+      {
+        id: 'preview',
+        icon: '👁',
+        label: 'Preparar en Vista Previa',
+        onClick: () => onPrepareScene(scene),
+      },
+      {
+        id: 'publish',
+        icon: '▶',
+        label: 'Proyectar ahora',
+        onClick: () => onPublishScene(scene),
+      },
+    ];
+
+    if (isVisual && onUpdateSettings) {
+      items.push({
+        id: 'idle-bg',
+        icon: isIdleBg ? '✓' : '🖼',
+        label: isIdleBg
+          ? 'Quitar como Fondo de reposo'
+          : asset.mediaType === 'video'
+          ? 'Usar video como Fondo de reposo (bucle)'
+          : 'Usar como Fondo de reposo (fin de video)',
+        active: isIdleBg,
+        dividerBefore: true,
+        onClick: () => {
+          void (async () => {
+            if (isIdleBg) {
+              await onUpdateSettings({ defaultIdleBackgroundAssetId: null });
+              onNotify('Fondo de reposo desactivado.');
+            } else {
+              await onUpdateSettings({
+                defaultIdleBackgroundAssetId: asset.id,
+                hymnEndBehavior: 'idle-background',
+              });
+              onNotify(
+                `«${asset.displayName}» asignado como fondo de reposo${
+                  asset.mediaType === 'video' ? ' animado en bucle' : ''
+                }.`
+              );
+            }
+          })();
+        },
+      });
+
+      items.push({
+        id: 'logo',
+        icon: isLogo ? '✓' : '✦',
+        label: isLogo
+          ? 'Quitar como Logo de salida'
+          : asset.mediaType === 'video'
+          ? 'Usar como Logo animado de salida'
+          : 'Usar como Logo de salida',
+        active: isLogo,
+        onClick: () => {
+          void (async () => {
+            if (isLogo) {
+              await onUpdateSettings({ defaultLogoAssetId: null });
+              onNotify('Logo personalizado restaurado.');
+            } else {
+              await onUpdateSettings({ defaultLogoAssetId: asset.id });
+              onNotify(
+                `«${asset.displayName}» asignado como Logo${
+                  asset.mediaType === 'video' ? ' animado' : ''
+                } de salida.`
+              );
+            }
+          })();
+        },
+      });
+
+      if (!isAlsoInFondos) {
+        items.push({
+          id: 'tag-fondo',
+          icon: '🎨',
+          label: 'Guardar también en Fondos y Logos',
+          onClick: () => {
+            void (async () => {
+              await window.jaProyecciones.updateAsset(asset.id, {
+                tags: Array.from(new Set([...asset.tags, 'fondo'])),
+              });
+              await onRefreshAssets();
+              onNotify(`«${asset.displayName}» ahora también aparece en Fondos y Logos.`);
+            })();
+          },
+        });
+      }
+    }
+
+    if (asset.mediaType === 'audio' || asset.mediaType === 'video') {
+      items.push(
+        {
+          id: 'solo-audio',
+          icon: '♫',
+          label: 'Reproducir en Solo audio',
+          dividerBefore: true,
+          onClick: () => onPlaySoloAudio({ assetId: asset.id, mediaUrl, title: asset.displayName }),
+        },
+        {
+          id: 'playlist',
+          icon: '➕',
+          label: 'Agregar a Lista musical',
+          onClick: () => onAddAssetToPlaylist(asset, asset.mediaType === 'audio'),
+        }
+      );
+    }
+
+    if (onAddAssetToProgram) {
+      items.push({
+        id: 'program',
+        icon: '📋',
+        label: 'Agregar al Programa de culto',
+        dividerBefore: asset.mediaType === 'image',
+        onClick: () => onAddAssetToProgram(asset),
+      });
+    }
+
+    items.push(
+      {
+        id: 'fav',
+        icon: '★',
+        label: asset.favorite ? 'Quitar de favoritos' : 'Marcar como favorito',
+        active: Boolean(asset.favorite),
+        dividerBefore: true,
+        onClick: () => void toggleFavorite(asset),
+      },
+      {
+        id: 'reveal',
+        icon: '📂',
+        label: 'Mostrar archivo en carpeta',
+        onClick: () => void window.jaProyecciones.revealAssetInFolder(asset.id),
+      }
+    );
+
+    if (asset.source !== 'catalog-22') {
+      items.push({
+        id: 'remove',
+        icon: '🗑',
+        label: 'Quitar de la biblioteca',
+        danger: true,
+        onClick: () => {
+          void (async () => {
+            if (onUpdateSettings) {
+              const patch: Partial<Settings> = {};
+              if (settings.defaultLogoAssetId === asset.id) patch.defaultLogoAssetId = null;
+              if (settings.defaultIdleBackgroundAssetId === asset.id) {
+                patch.defaultIdleBackgroundAssetId = null;
+              }
+              if (Object.keys(patch).length > 0) await onUpdateSettings(patch);
+            }
+            await window.jaProyecciones.deleteAsset(asset.id);
+            await onRefreshAssets();
+            onNotify(`«${asset.displayName}» quitado de Multimedia (no borra el archivo del disco).`);
+          })();
+        },
+      });
+    }
+
+    return items;
+  };
 
   // Build strict exclusion sets so NOTHING from Clubes e Ideales or Himnario/Cantos
   // ever duplicates inside Multimedia (neither video, image, nor audio!)
@@ -458,13 +638,16 @@ export const MultimediaView: React.FC<Props> = ({
             {filtered.map((asset) => {
               const mediaUrl = buildAssetMediaUrl(asset.id);
               const scene = buildSceneFromAsset(asset, settings.defaultAspectFit);
+              const isIdleBg = settings.defaultIdleBackgroundAssetId === asset.id;
+              const isLogo = settings.defaultLogoAssetId === asset.id;
               return (
                 <div
                   key={asset.id}
-                  className="media-card"
+                  className={`media-card ${isIdleBg || isLogo ? 'selected' : ''}`}
                   draggable
                   onDragStart={(e) => startDragItem(e, { kind: 'asset', assetId: asset.id }, asset.displayName)}
                   onDragEnd={endDragItem}
+                  onContextMenu={(e) => openAssetContextMenu(e, asset)}
                 >
                   <div
                     className="media-thumb"
@@ -472,7 +655,7 @@ export const MultimediaView: React.FC<Props> = ({
                     onDoubleClick={() => {
                       if (settings.doubleClickToProject) onPublishScene(scene);
                     }}
-                    title="Clic: Vista Previa · Doble clic: Proyectar en vivo"
+                    title="Clic: Vista Previa · Clic derecho: Fondo, Logo y más opciones"
                   >
                     {asset.mediaType === 'image' ? (
                       <img src={mediaUrl} alt={asset.displayName} loading="lazy" />
@@ -486,23 +669,66 @@ export const MultimediaView: React.FC<Props> = ({
                       <div style={{ fontSize: 28, color: 'var(--accent-gold)' }}>♫</div>
                     )}
                     <span className="media-thumb-badge">{asset.mediaType.toUpperCase()}</span>
-                    <button
-                      className="btn btn-xs"
+                    {isIdleBg && (
+                      <span
+                        className="media-thumb-badge"
+                        style={{
+                          top: 26,
+                          background: 'rgba(16, 185, 129, 0.92)',
+                          color: '#032216',
+                        }}
+                      >
+                        Fondo reposo
+                      </span>
+                    )}
+                    {isLogo && (
+                      <span
+                        className="media-thumb-badge"
+                        style={{
+                          top: isIdleBg ? 48 : 26,
+                          background: 'rgba(255, 209, 0, 0.92)',
+                          color: '#061224',
+                        }}
+                      >
+                        Logo activo
+                      </span>
+                    )}
+                    <div
                       style={{
                         position: 'absolute',
                         top: 4,
                         right: 4,
-                        background: 'rgba(6,18,36,0.82)',
-                        color: asset.favorite ? 'var(--accent-gold)' : 'var(--text-muted)',
+                        display: 'flex',
+                        gap: 3,
                       }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void toggleFavorite(asset);
-                      }}
-                      title="Marcar favorito"
                     >
-                      ★
-                    </button>
+                      <button
+                        className="btn btn-xs"
+                        style={{
+                          background: 'rgba(6,18,36,0.82)',
+                          color: asset.favorite ? 'var(--accent-gold)' : 'var(--text-muted)',
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void toggleFavorite(asset);
+                        }}
+                        title="Marcar favorito"
+                      >
+                        ★
+                      </button>
+                      <button
+                        className="btn btn-xs"
+                        style={{
+                          background: 'rgba(6,18,36,0.82)',
+                          color: '#CBDFF5',
+                          padding: '2px 5px',
+                        }}
+                        onClick={(e) => openAssetContextMenu(e, asset)}
+                        title="Más opciones (clic derecho): Fondo de reposo, Logo animado, etc."
+                      >
+                        ⋮
+                      </button>
+                    </div>
                   </div>
                   <div className="media-card-body">
                     <div className="media-card-title" title={asset.displayName}>
@@ -578,6 +804,7 @@ export const MultimediaView: React.FC<Props> = ({
                       onDoubleClick={() => {
                         if (settings.doubleClickToProject) onPublishScene(scene);
                       }}
+                      onContextMenu={(e) => openAssetContextMenu(e, asset)}
                       style={{ cursor: 'pointer' }}
                     >
                       <td>
@@ -619,6 +846,16 @@ export const MultimediaView: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          title={contextMenu.asset.displayName}
+          items={buildContextMenuItems(contextMenu.asset)}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </div>
   );
 };
