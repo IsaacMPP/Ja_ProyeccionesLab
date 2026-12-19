@@ -27,28 +27,73 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Universal FFmpeg binary (arm64 + x64) for native AVI support
+      - name: Prepare native FFmpeg binaries (arm64 & x64) for native AVI support
         run: |
-          cp node_modules/ffmpeg-static/ffmpeg /tmp/ffmpeg-host
+          HOST_ARCH=$([ "$(uname -m)" = "arm64" ] && echo "arm64" || echo "x64")
+          OTHER_ARCH=$([ "$HOST_ARCH" = "arm64" ] && echo "x64" || echo "arm64")
+          cp node_modules/ffmpeg-static/ffmpeg "/tmp/ffmpeg-${HOST_ARCH}"
           rm -f node_modules/ffmpeg-static/ffmpeg
-          OTHER_ARCH=$([ "$(uname -m)" = "arm64" ] && echo "x64" || echo "arm64")
           npm_config_arch="$OTHER_ARCH" node node_modules/ffmpeg-static/install.js
-          mv node_modules/ffmpeg-static/ffmpeg /tmp/ffmpeg-other
-          lipo -create /tmp/ffmpeg-host /tmp/ffmpeg-other -output node_modules/ffmpeg-static/ffmpeg
-          chmod +x node_modules/ffmpeg-static/ffmpeg
-          lipo -info node_modules/ffmpeg-static/ffmpeg
+          mv node_modules/ffmpeg-static/ffmpeg "/tmp/ffmpeg-${OTHER_ARCH}"
+          chmod +x /tmp/ffmpeg-arm64 /tmp/ffmpeg-x64
+          xattr -cr /tmp/ffmpeg-arm64 /tmp/ffmpeg-x64 || true
+          file /tmp/ffmpeg-arm64 /tmp/ffmpeg-x64
 
-      - name: Typecheck & Unit Tests
+      - name: Typecheck, Unit Tests & App Build
         run: |
           npm run typecheck
           npm test
+          npm run build
 
-      - name: Build macOS DMG & ZIP (Apple Silicon arm64 & Intel x64)
+      - name: Build Apple Silicon (arm64) DMG & ZIP
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          npm run dist:mac -- --publish never
+          set -o pipefail
+          cp /tmp/ffmpeg-arm64 node_modules/ffmpeg-static/ffmpeg
+          chmod +x node_modules/ffmpeg-static/ffmpeg
+          xattr -cr node_modules/ffmpeg-static/ffmpeg || true
+          for attempt in 1 2; do
+            echo "=== Building macOS arm64 (attempt ${attempt}) ==="
+            if npx electron-builder --mac dmg zip --arm64 --publish never 2>&1 | tee /tmp/build-arm64.log; then
+              break
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              exit 1
+            fi
+            echo "Retrying arm64 build after transient macOS hdiutil/packaging error..."
+            sleep 5
+          done
+
+      - name: Build Intel (x64) DMG & ZIP
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -o pipefail
+          cp /tmp/ffmpeg-x64 node_modules/ffmpeg-static/ffmpeg
+          chmod +x node_modules/ffmpeg-static/ffmpeg
+          xattr -cr node_modules/ffmpeg-static/ffmpeg || true
+          for attempt in 1 2; do
+            echo "=== Building macOS x64 (attempt ${attempt}) ==="
+            if npx electron-builder --mac dmg zip --x64 --publish never 2>&1 | tee /tmp/build-x64.log; then
+              break
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              exit 1
+            fi
+            echo "Retrying x64 build after transient macOS hdiutil/packaging error..."
+            sleep 5
+          done
           ls -lh release/
+
+      - name: Report build error summary on failure
+        if: failure()
+        run: |
+          for log in /tmp/build-arm64.log /tmp/build-x64.log; do
+            if [ -f "$log" ]; then
+              echo "::error title=$(basename "$log")::$(tail -n 25 "$log" | tr '\n' ' ' | cut -c1-1200)"
+            fi
+          done
 
       - name: Upload macOS Installers (.dmg and .zip)
         uses: actions/upload-artifact@v4
