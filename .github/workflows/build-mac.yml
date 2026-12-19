@@ -1,4 +1,4 @@
-name: Build macOS Universal (Apple Silicon & Intel)
+name: Build macOS (Apple Silicon & Intel)
 
 on:
   workflow_dispatch:
@@ -43,15 +43,17 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Build Universal macOS DMG & ZIP (Apple Silicon M1-M4+ & Intel)
+      - name: Build macOS DMG & ZIP (Apple Silicon arm64 & Intel x64)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run dist:mac -- --publish never
+        run: |
+          npm run dist:mac -- --publish never
+          ls -lh release/
 
-      - name: Upload Universal macOS Installers (.dmg and .zip)
+      - name: Upload macOS Installers (.dmg and .zip)
         uses: actions/upload-artifact@v4
         with:
-          name: JA-Proyecciones-Lab-macOS-Universal
+          name: JA-Proyecciones-Lab-macOS
           path: |
             release/*.dmg
             release/*.zip

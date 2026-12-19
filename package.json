@@ -17,9 +17,9 @@
     "test:watch": "vitest",
     "dist:win": "npm run build && electron-builder --win nsis --x64",
     "dist:portable": "npm run build && electron-builder --win portable --x64",
-    "dist:mac": "npm run build && electron-builder --mac dmg zip --universal",
-    "dist:mac-zip": "npm run build && electron-builder --mac zip --universal",
-    "dist:mac-split": "npm run build && electron-builder --mac dmg zip --arm64 --x64"
+    "dist:mac": "npm run build && electron-builder --mac dmg zip --arm64 --x64",
+    "dist:mac-zip": "npm run build && electron-builder --mac zip --arm64 --x64",
+    "dist:mac-universal": "npm run build && electron-builder --mac dmg zip --universal"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",
@@ -88,13 +88,15 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "arm64",
+            "x64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "universal"
+            "arm64",
+            "x64"
           ]
         }
       ],
