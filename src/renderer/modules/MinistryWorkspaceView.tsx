@@ -20,6 +20,7 @@ import {
   buildSceneFromManualText,
 } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
+import { VideoPosterThumb } from '../components/VideoPosterThumb';
 
 interface Props {
   ministry: MinistrySection;
@@ -393,7 +394,7 @@ export const MinistryWorkspaceView: React.FC<Props> = ({
                         {asset.mediaType === 'image' ? (
                           <img src={mediaUrl} alt={asset.displayName} loading="lazy" />
                         ) : asset.mediaType === 'video' ? (
-                          <video src={mediaUrl} preload="metadata" muted playsInline />
+                          <VideoPosterThumb src={mediaUrl} alt={asset.displayName} />
                         ) : (
                           <div style={{ fontSize: 28 }}>🔊</div>
                         )}

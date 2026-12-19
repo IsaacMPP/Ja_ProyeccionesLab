@@ -1725,6 +1725,8 @@ html, body, #root {
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+  content-visibility: auto;
+  contain-intrinsic-size: 196px 210px;
   overflow: hidden;
   transition: border-color 120ms ease, transform 120ms ease;
 }

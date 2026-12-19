@@ -449,8 +449,7 @@ function registerMediaProtocol(): void {
 
       if (parsed.hostname === 'hymnal-item') {
         const itemId = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
-        const allItems = db.listHymnalItems();
-        const item = allItems.find((h) => h.id === itemId);
+        const item = db.getHymnalItem(itemId);
         if (!item) return new Response('Himno/canto no registrado', { status: 404 });
         const check = resolveSafePathWithinRoot(item.rootPath, item.relativePath);
         if (!check.ok || !check.resolvedPath) {

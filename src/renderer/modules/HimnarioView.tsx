@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types';
 import { buildHymnalMediaUrl, buildSceneFromHymnalItem, buildSceneFromSongSection } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
+import { VideoPosterThumb } from '../components/VideoPosterThumb';
 
 interface Props {
   settings: Settings;
@@ -33,66 +34,6 @@ interface Props {
 }
 
 const PAGE_SIZE = 24;
-
-/**
- * Lazy-mounted video thumbnail that only opens a Chromium video decoder while the card
- * is near the visible viewport — preventing GPU compositor freezes and freeing decoders
- * instantly when switching between Himnario and Cantos JA.
- */
-const TRANSCODED_VIDEO_EXT_RE = /\.(avi|mkv|wmv|mpeg|mpg|flv|vob)$/i;
-
-const LazyVideoThumb: React.FC<{ src: string; usePoster?: boolean }> = ({ src, usePoster = false }) => {
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const el = hostRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry) {
-          setVisible(entry.isIntersecting);
-        }
-      },
-      { rootMargin: '180px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [src]);
-
-  return (
-    <div
-      ref={hostRef}
-      style={{
-        position: 'absolute',
-        inset: 0,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'linear-gradient(135deg, #06152B 0%, #0C2344 100%)',
-      }}
-    >
-      {visible ? (
-        usePoster ? (
-          <img
-            src={`${src}?poster=1`}
-            alt=""
-            loading="lazy"
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
-          />
-        ) : (
-          <video src={src} preload="metadata" muted playsInline />
-        )
-      ) : (
-        <span style={{ fontSize: 22, color: 'rgba(255, 209, 0, 0.45)' }}>▶</span>
-      )}
-    </div>
-  );
-};
 
 function normalizePathKey(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -553,10 +494,7 @@ export const HimnarioView: React.FC<Props> = ({
                       title="Clic para preparar en Vista Previa"
                     >
                       {item.mediaType === 'video' ? (
-                        <LazyVideoThumb
-                          src={mediaUrl}
-                          usePoster={TRANSCODED_VIDEO_EXT_RE.test(item.extension || item.fileName)}
-                        />
+                        <VideoPosterThumb src={mediaUrl} alt={item.title} />
                       ) : (
                         <div style={{ fontSize: 28, color: 'var(--accent-gold)', zIndex: 1 }}>♪</div>
                       )}

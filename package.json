@@ -1,7 +1,7 @@
 {
   "name": "ja-proyecciones-lab",
   "productName": "JA Proyecciones Lab",
-  "version": "1.32.1",
+  "version": "1.33.0",
   "description": "JA Proyecciones Lab — Consola audiovisual en vivo para la Iglesia Adventista del Séptimo Día y Ministerios Juveniles",
   "author": "Isaac Manuel Pérez Pavía",
   "license": "MIT",
@@ -22,7 +22,6 @@
     "dist:mac-universal": "npm run build && electron-builder --mac dmg zip --universal"
   },
   "dependencies": {
-    "@types/qrcode": "^1.5.6",
     "lucide-react": "^1.16.0",
     "pdfjs-dist": "^5.5.207",
     "qrcode": "^1.5.4",
@@ -33,6 +32,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.5.2",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/sql.js": "^1.4.9",
@@ -49,12 +49,22 @@
   "build": {
     "appId": "mx.japroyecciones.lab",
     "productName": "JA Proyecciones Lab",
+    "compression": "maximum",
+    "npmRebuild": false,
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ],
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "!dist-electron/**/*.map",
+      "!dist-electron/sql-wasm.wasm",
+      "!node_modules/**/*",
       "package.json"
     ],
     "extraResources": [

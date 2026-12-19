@@ -8,6 +8,7 @@ import type { Asset, ScenePayload, Settings } from '../../shared/types';
 import { buildAssetMediaUrl, buildSceneFromAsset } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
+import { VideoPosterThumb } from '../components/VideoPosterThumb';
 
 interface Props {
   settings: Settings;
@@ -303,7 +304,7 @@ export const FondosView: React.FC<Props> = ({
                         loading="lazy"
                       />
                     ) : (
-                      <video src={mediaUrl} preload="metadata" muted playsInline />
+                      <VideoPosterThumb src={mediaUrl} alt={asset.displayName} />
                     )}
                     {isDefaultLogo && <span className="media-thumb-badge">Logo activo</span>}
                     {isIdleBg && (

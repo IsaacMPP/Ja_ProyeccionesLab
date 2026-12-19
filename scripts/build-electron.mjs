@@ -10,8 +10,9 @@ const sharedConfig = {
   platform: 'node',
   target: 'node20',
   format: 'cjs',
-  sourcemap: true,
-  external: ['electron', 'sql.js'],
+  minify: true,
+  sourcemap: false,
+  external: ['electron'],
 };
 
 await esbuild.build({

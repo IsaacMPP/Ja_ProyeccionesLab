@@ -1,7 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlaybackSession, ScenePayload } from '../shared/types';
 import { DEFAULT_BIBLE_STYLE } from '../shared/utils';
-import { PdfPageCanvas } from '../renderer/components/PdfPageCanvas';
+
+const LazyPdfPageCanvas = React.lazy(() =>
+  import('../renderer/components/PdfPageCanvas').then((m) => ({ default: m.PdfPageCanvas }))
+);
+
+function releaseMediaElement(el: HTMLMediaElement | null): void {
+  if (!el) return;
+  try {
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  } catch {
+    // ignore JSDOM / detached element errors
+  }
+}
 
 export interface PreviewYouTubeCommand {
   seq: number;
@@ -701,6 +715,14 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     videoRef,
   ]);
 
+  // Release hardware video/audio decoder buffers immediately when media URL changes or unmounts
+  useEffect(() => {
+    const el = videoRef.current;
+    return () => {
+      releaseMediaElement(el);
+    };
+  }, [scene?.mediaUrl, scene?.type]);
+
   const emitProgress = (el: HTMLMediaElement, ended = false) => {
     if (isPrivatePreview) {
       onPreviewTimeUpdate?.({
@@ -1337,12 +1359,14 @@ const SceneLayer: React.FC<SceneRendererProps> = ({
     if (scene.type === 'pdf-page' && scene.pdfPage) {
       return (
         <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <PdfPageCanvas
-            pdfUrl={scene.pdfPage.pdfUrl}
-            pageNumber={scene.pdfPage.pageNumber}
-            scale={isPublicOutput ? 2.4 : 1.0}
-            silentOnError={isPublicOutput}
-          />
+          <Suspense fallback={null}>
+            <LazyPdfPageCanvas
+              pdfUrl={scene.pdfPage.pdfUrl}
+              pageNumber={scene.pdfPage.pageNumber}
+              scale={isPublicOutput ? 2.4 : 1.0}
+              silentOnError={isPublicOutput}
+            />
+          </Suspense>
         </div>
       );
     }

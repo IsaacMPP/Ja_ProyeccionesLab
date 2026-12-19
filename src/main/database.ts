@@ -264,6 +264,7 @@ export class JaProyeccionesDatabase {
   private wasmBinaryPath?: string;
   private batchDepth = 0;
   private persistQueue: Promise<void> = Promise.resolve();
+  private hymnalItemIndex: Map<string, HymnalMediaItem> | null = null;
   public recoveredFromUncleanExit = false;
 
   constructor(opts: DatabaseInitOptions) {
@@ -564,6 +565,7 @@ export class JaProyeccionesDatabase {
       for (const a of assets) stmt.run([a.id, JSON.stringify(a), a.updatedAt]);
       stmt.free();
       this.db.run('COMMIT');
+      this.hymnalItemIndex = null;
       this.persistAtomic();
     } catch (err) {
       this.db.run('ROLLBACK');
@@ -658,11 +660,23 @@ export class JaProyeccionesDatabase {
     return all;
   }
 
+  getHymnalItem(itemId: string): HymnalMediaItem | undefined {
+    if (!this.hymnalItemIndex) {
+      const idx = new Map<string, HymnalMediaItem>();
+      for (const item of this.listHymnalItems()) {
+        idx.set(item.id, item);
+      }
+      this.hymnalItemIndex = idx;
+    }
+    return this.hymnalItemIndex.get(itemId);
+  }
+
   saveHymnalItems(collectionId: HymnalCollectionId, items: HymnalMediaItem[]): HymnalMediaItem[] {
     this.db.run(`INSERT OR REPLACE INTO hymnal_collections (collection_id, data) VALUES (?, ?)`, [
       collectionId,
       JSON.stringify(items),
     ]);
+    this.hymnalItemIndex = null;
     this.persistAtomic();
     return items;
   }
@@ -790,6 +804,7 @@ export class JaProyeccionesDatabase {
       }
       stmt.free();
       this.db.run('COMMIT');
+      this.hymnalItemIndex = null;
       this.persistAtomic();
       return saved;
     } catch (err) {
@@ -947,6 +962,7 @@ export class JaProyeccionesDatabase {
       }
       stmt.free();
       this.db.run('COMMIT');
+      this.hymnalItemIndex = null;
       this.persistAtomic();
       return { ...version, verseCount: verses.length };
     } catch (err) {
@@ -961,6 +977,7 @@ export class JaProyeccionesDatabase {
       this.db.run(`DELETE FROM bible_verses WHERE version_id = ?`, [id]);
       this.db.run(`DELETE FROM bible_versions WHERE id = ?`, [id]);
       this.db.run('COMMIT');
+      this.hymnalItemIndex = null;
       this.persistAtomic();
     } catch (err) {
       this.db.run('ROLLBACK');
@@ -1168,6 +1185,7 @@ export class JaProyeccionesDatabase {
       }
 
       this.db.run('COMMIT');
+      this.hymnalItemIndex = null;
       this.persistAtomic();
       return { ok: true, message: 'Respaldo restaurado correctamente.' };
     } catch (err) {

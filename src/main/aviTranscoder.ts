@@ -97,6 +97,8 @@ let activeTranscodeWorkers = 0;
 const MAX_TRANSCODE_WORKERS = 2;
 const transcodeQueue: Array<() => void> = [];
 const MAX_COMPAT_CACHE_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB cap for church USB safety
+const MAX_THUMB_CACHE_BYTES = 150 * 1024 * 1024; // 150 MB cap (~10,000 JPEG posters)
+let generatedThumbsSincePrune = 0;
 
 function runWithTranscodeSlot<T>(task: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -137,6 +139,35 @@ function pruneVideoCompatCache(cacheDir: string, protectFile?: string): void {
         total -= item.size;
       } catch {
         // file may be open by active playback; skip safely
+      }
+    }
+  } catch {
+    // non-fatal cache housekeeping
+  }
+}
+
+function pruneThumbCache(thumbsDir: string, protectFile?: string): void {
+  try {
+    if (!fs.existsSync(thumbsDir)) return;
+    const entries = fs
+      .readdirSync(thumbsDir)
+      .filter((name) => name.endsWith('.jpg') && !name.endsWith('.tmp.jpg'))
+      .map((name) => {
+        const full = path.join(thumbsDir, name);
+        const st = fs.statSync(full);
+        return { full, size: st.size, atimeMs: st.atimeMs || st.mtimeMs };
+      })
+      .sort((a, b) => a.atimeMs - b.atimeMs);
+
+    let total = entries.reduce((sum, e) => sum + e.size, 0);
+    for (const item of entries) {
+      if (total <= MAX_THUMB_CACHE_BYTES) break;
+      if (protectFile && path.resolve(item.full) === path.resolve(protectFile)) continue;
+      try {
+        fs.unlinkSync(item.full);
+        total -= item.size;
+      } catch {
+        // skip busy thumb
       }
     }
   } catch {
@@ -236,6 +267,11 @@ export async function getCachedVideoPosterPath(
       }
       if (res.ok && fs.existsSync(tmpPath) && fs.statSync(tmpPath).size > 200) {
         fs.renameSync(tmpPath, outPath);
+        generatedThumbsSincePrune++;
+        if (generatedThumbsSincePrune >= 50) {
+          generatedThumbsSincePrune = 0;
+          pruneThumbCache(thumbsDir, outPath);
+        }
         return outPath;
       }
       try {

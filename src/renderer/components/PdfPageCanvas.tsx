@@ -13,7 +13,33 @@ interface PdfPageCanvasProps {
   silentOnError?: boolean;
 }
 
+const MAX_PDF_DOC_CACHE = 3;
 const pdfDocCache = new Map<string, Promise<pdfjsLib.PDFDocumentProxy>>();
+
+function destroyPdfPromise(promise: Promise<pdfjsLib.PDFDocumentProxy>): void {
+  promise
+    .then((doc) => {
+      try {
+        doc.destroy();
+      } catch {
+        // ignore cleanup errors on already-destroyed proxy
+      }
+    })
+    .catch(() => {
+      // failed loads already rejected
+    });
+}
+
+export function getPdfCacheSize(): number {
+  return pdfDocCache.size;
+}
+
+export function clearPdfDocCache(): void {
+  for (const promise of pdfDocCache.values()) {
+    destroyPdfPromise(promise);
+  }
+  pdfDocCache.clear();
+}
 
 async function resolvePdfBytes(url: string): Promise<Uint8Array> {
   // 1) Preferred fast path in Electron: direct authorized IPC binary read (immune to file:// CORS & status 0)
@@ -32,18 +58,32 @@ async function resolvePdfBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-function loadPdfDocument(url: string): Promise<pdfjsLib.PDFDocumentProxy> {
-  let promise = pdfDocCache.get(url);
-  if (!promise) {
-    promise = resolvePdfBytes(url)
-      .then((data) => pdfjsLib.getDocument({ data }).promise)
-      .catch((err) => {
-        // Never leave failed promises stuck in cache!
-        pdfDocCache.delete(url);
-        throw err;
-      });
-    pdfDocCache.set(url, promise);
+export function loadPdfDocument(url: string): Promise<pdfjsLib.PDFDocumentProxy> {
+  const existing = pdfDocCache.get(url);
+  if (existing) {
+    // Refresh LRU recency
+    pdfDocCache.delete(url);
+    pdfDocCache.set(url, existing);
+    return existing;
   }
+
+  // Evict least-recently-used PDF document(s) so RAM stays bounded during long services
+  while (pdfDocCache.size >= MAX_PDF_DOC_CACHE) {
+    const oldestKey = pdfDocCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldestPromise = pdfDocCache.get(oldestKey);
+    pdfDocCache.delete(oldestKey);
+    if (oldestPromise) destroyPdfPromise(oldestPromise);
+  }
+
+  const promise = resolvePdfBytes(url)
+    .then((data) => pdfjsLib.getDocument({ data }).promise)
+    .catch((err) => {
+      // Never leave failed promises stuck in cache!
+      pdfDocCache.delete(url);
+      throw err;
+    });
+  pdfDocCache.set(url, promise);
   return promise;
 }
 
@@ -109,6 +149,17 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
       }
     };
   }, [pdfUrl, pageNumber, scale, onNumPages]);
+
+  // Free GPU canvas backing store when component unmounts
+  useEffect(() => {
+    return () => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, []);
 
   if (error) {
     if (silentOnError) return null;

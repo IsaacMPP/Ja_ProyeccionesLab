@@ -2,7 +2,7 @@
 // JA PROYECCIONES LAB — Root Console Shell (Sección 2.1 Gemini Layout)
 // =============================================================================
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Asset,
   BibleStyleConfig,
@@ -40,27 +40,68 @@ import { MonitorsAndOutputsBar, type StageSizePreset } from './components/Monito
 import { SideQueuePanel } from './components/SideQueuePanel';
 import { SoloAudioController } from './components/SoloAudioController';
 import { SoloAudioFooterBar } from './components/SoloAudioFooterBar';
-import { RemoteControlPanel } from './components/RemoteControlPanel';
-import { CommandPalette } from './components/CommandPalette';
-import { MinistryManagerModal } from './components/MinistryManagerModal';
-import { MinistryWorkspaceView } from './modules/MinistryWorkspaceView';
 
+// Eagerly loaded default boot module (Biblia)
 import { BibliaView } from './modules/BibliaView';
-import { HimnarioView } from './modules/HimnarioView';
-import { MultimediaView } from './modules/MultimediaView';
-import { YouTubeView } from './modules/YouTubeView';
-import { PresentacionesView } from './modules/PresentacionesView';
-import { CapturaView } from './modules/CapturaView';
-import { FondosView } from './modules/FondosView';
-import { ListasView } from './modules/ListasView';
-import { IdealesView } from './modules/IdealesView';
-import { PlantillasView } from './modules/PlantillasView';
-import { HonoresView } from './modules/HonoresView';
-import { CeremoniasView } from './modules/CeremoniasView';
-import { AspirantesView } from './modules/AspirantesView';
-import { ManualView } from './modules/ManualView';
-import { InicioView } from './modules/InicioView';
-import { ConfiguracionView } from './modules/ConfiguracionView';
+
+// Lazy-loaded modules & modals — cuts initial JS parse time & keeps pdfjs-dist out of boot RAM
+const HimnarioView = React.lazy(() =>
+  import('./modules/HimnarioView').then((m) => ({ default: m.HimnarioView }))
+);
+const MultimediaView = React.lazy(() =>
+  import('./modules/MultimediaView').then((m) => ({ default: m.MultimediaView }))
+);
+const YouTubeView = React.lazy(() =>
+  import('./modules/YouTubeView').then((m) => ({ default: m.YouTubeView }))
+);
+const PresentacionesView = React.lazy(() =>
+  import('./modules/PresentacionesView').then((m) => ({ default: m.PresentacionesView }))
+);
+const CapturaView = React.lazy(() =>
+  import('./modules/CapturaView').then((m) => ({ default: m.CapturaView }))
+);
+const FondosView = React.lazy(() =>
+  import('./modules/FondosView').then((m) => ({ default: m.FondosView }))
+);
+const ListasView = React.lazy(() =>
+  import('./modules/ListasView').then((m) => ({ default: m.ListasView }))
+);
+const IdealesView = React.lazy(() =>
+  import('./modules/IdealesView').then((m) => ({ default: m.IdealesView }))
+);
+const PlantillasView = React.lazy(() =>
+  import('./modules/PlantillasView').then((m) => ({ default: m.PlantillasView }))
+);
+const HonoresView = React.lazy(() =>
+  import('./modules/HonoresView').then((m) => ({ default: m.HonoresView }))
+);
+const CeremoniasView = React.lazy(() =>
+  import('./modules/CeremoniasView').then((m) => ({ default: m.CeremoniasView }))
+);
+const AspirantesView = React.lazy(() =>
+  import('./modules/AspirantesView').then((m) => ({ default: m.AspirantesView }))
+);
+const ManualView = React.lazy(() =>
+  import('./modules/ManualView').then((m) => ({ default: m.ManualView }))
+);
+const InicioView = React.lazy(() =>
+  import('./modules/InicioView').then((m) => ({ default: m.InicioView }))
+);
+const ConfiguracionView = React.lazy(() =>
+  import('./modules/ConfiguracionView').then((m) => ({ default: m.ConfiguracionView }))
+);
+const MinistryWorkspaceView = React.lazy(() =>
+  import('./modules/MinistryWorkspaceView').then((m) => ({ default: m.MinistryWorkspaceView }))
+);
+const RemoteControlPanel = React.lazy(() =>
+  import('./components/RemoteControlPanel').then((m) => ({ default: m.RemoteControlPanel }))
+);
+const CommandPalette = React.lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const MinistryManagerModal = React.lazy(() =>
+  import('./components/MinistryManagerModal').then((m) => ({ default: m.MinistryManagerModal }))
+);
 import jaLogoOficial from './assets/ja-logo-oficial.png';
 
 // Single clean non-redundant sidebar navigation (Plantillas & Ideales de Clubes separated!)
@@ -1279,6 +1320,13 @@ export const App: React.FC = () => {
                 : 'is-scrollable-view'
             }`}
           >
+          <Suspense
+            fallback={
+              <div style={{ padding: 20, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                Cargando módulo...
+              </div>
+            }
+          >
           {activePinnedMinistry ? (
             <MinistryWorkspaceView
               ministry={activePinnedMinistry}
@@ -1832,6 +1880,7 @@ export const App: React.FC = () => {
           )}
             </>
           )}
+          </Suspense>
         </main>
         </div>
 
@@ -1893,29 +1942,33 @@ export const App: React.FC = () => {
         }}
       />
 
-      <CommandPalette
-        open={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
-        settings={settings}
-        hymnalItems={hymnalItems}
-        assets={assets}
-        slides={slides}
-        customTemplates={customTemplates}
-        bibleVersions={bibleVersions}
-        bibleStyles={bibleStyles}
-        onPrepareScene={handlePrepareScene}
-        onPublishScene={handlePublishScene}
-        onPlaySoloAudio={({ assetId, mediaUrl, title }) => {
-          void window.jaProyecciones.controlSoloAudio({
-            action: 'load',
-            assetId,
-            mediaUrl,
-            title,
-          });
-          notify(`Solo audio: ${title}`);
-        }}
-        onNotify={notify}
-      />
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={commandPaletteOpen}
+            onClose={() => setCommandPaletteOpen(false)}
+            settings={settings}
+            hymnalItems={hymnalItems}
+            assets={assets}
+            slides={slides}
+            customTemplates={customTemplates}
+            bibleVersions={bibleVersions}
+            bibleStyles={bibleStyles}
+            onPrepareScene={handlePrepareScene}
+            onPublishScene={handlePublishScene}
+            onPlaySoloAudio={({ assetId, mediaUrl, title }) => {
+              void window.jaProyecciones.controlSoloAudio({
+                action: 'load',
+                assetId,
+                mediaUrl,
+                title,
+              });
+              notify(`Solo audio: ${title}`);
+            }}
+            onNotify={notify}
+          />
+        </Suspense>
+      )}
 
       {/* Live Non-Blocking Progress Overlay Banner (USB imports / folder scans / portable sync) */}
       {opProgress?.active && (
@@ -2003,26 +2056,32 @@ export const App: React.FC = () => {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <RemoteControlPanel
-              compact
-              onNotify={notify}
-              onClose={() => setRemoteModalOpen(false)}
-            />
+            <Suspense fallback={<div style={{ padding: 16, fontSize: 12 }}>Cargando control remoto...</div>}>
+              <RemoteControlPanel
+                compact
+                onNotify={notify}
+                onClose={() => setRemoteModalOpen(false)}
+              />
+            </Suspense>
           </div>
         </div>
       )}
 
-      <MinistryManagerModal
-        open={ministryManagerOpen}
-        onClose={() => setMinistryManagerOpen(false)}
-        settings={settings}
-        onUpdateSettings={async (patch) => {
-          setSettings(await window.jaProyecciones.updateSettings(patch));
-        }}
-        onReassignDeletedMinistry={handleReassignDeletedMinistry}
-        onSelectPinnedMinistry={(mId) => setActivePinnedMinistryId(mId)}
-        onNotify={notify}
-      />
+      {ministryManagerOpen && (
+        <Suspense fallback={null}>
+          <MinistryManagerModal
+            open={ministryManagerOpen}
+            onClose={() => setMinistryManagerOpen(false)}
+            settings={settings}
+            onUpdateSettings={async (patch) => {
+              setSettings(await window.jaProyecciones.updateSettings(patch));
+            }}
+            onReassignDeletedMinistry={handleReassignDeletedMinistry}
+            onSelectPinnedMinistry={(mId) => setActivePinnedMinistryId(mId)}
+            onNotify={notify}
+          />
+        </Suspense>
+      )}
 
       {toast && <div className="toast-pill">{toast}</div>}
     </div>

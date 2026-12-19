@@ -22,6 +22,7 @@ import { findMinistryById, getVisibleMinistries, normalizeMinistryId } from '../
 import { normalizeSearchText } from '../../shared/utils';
 import { buildAssetMediaUrl, buildSceneFromAsset, buildSceneFromManualText } from '../sceneBuilder';
 import { endDragItem, startDragItem } from '../dragPayload';
+import { VideoPosterThumb } from '../components/VideoPosterThumb';
 
 interface Props {
   settings: Settings;
@@ -299,7 +300,7 @@ export const IdealesView: React.FC<Props> = ({
           {available && asset.mediaType === 'image' ? (
             <img src={mediaUrl} alt={asset.displayName} style={{ objectFit: 'contain' }} loading="lazy" />
           ) : available && asset.mediaType === 'video' ? (
-            <video src={mediaUrl} preload="metadata" muted playsInline />
+            <VideoPosterThumb src={mediaUrl} alt={asset.displayName} />
           ) : available && asset.mediaType === 'audio' ? (
             <div style={{ fontSize: 28, color: 'var(--accent-gold)' }}>♫</div>
           ) : (
