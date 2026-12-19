@@ -30,5 +30,5 @@
   !define MUI_LICENSEPAGE_TEXT_BOTTOM "Si aceptas los términos de uso, marca la casilla de confirmación y haz clic en Siguiente para continuar."
   !define MUI_LICENSEPAGE_CHECKBOX
   !define MUI_LICENSEPAGE_CHECKBOX_TEXT "He leído y acepto los términos y condiciones de uso"
-  !insertmacro MUI_PAGE_LICENSE "${JA_BUILD_DIR}\license_es.txt"
+  !insertmacro MUI_PAGE_LICENSE "${JA_BUILD_DIR}\nsis-license-es.txt"
 !macroend
