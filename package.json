@@ -1,9 +1,9 @@
 {
   "name": "ja-proyecciones-lab",
   "productName": "JA Proyecciones Lab",
-  "version": "1.0.0-lab.1",
-  "description": "JA Proyecciones (Build Experimental) — Consola audiovisual en vivo para la Iglesia Adventista del Séptimo Día y Ministerios Juveniles (UMSE 2026)",
-  "author": "JA Proyecciones Lab",
+  "version": "1.32.1",
+  "description": "JA Proyecciones Lab — Consola audiovisual en vivo para la Iglesia Adventista del Séptimo Día y Ministerios Juveniles",
+  "author": "Isaac Manuel Pérez Pavía",
   "license": "MIT",
   "main": "dist-electron/main.cjs",
   "scripts": {
@@ -15,14 +15,17 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dist:win": "node scripts/prepare-ffmpeg.mjs win && npm run build && electron-builder --win nsis --x64",
-    "dist:portable": "node scripts/prepare-ffmpeg.mjs win && npm run build && electron-builder --win portable --x64",
-    "dist:mac": "node scripts/prepare-ffmpeg.mjs mac && npm run build && electron-builder --mac dmg zip --arm64 --x64",
-    "dist:mac-zip": "node scripts/prepare-ffmpeg.mjs mac && npm run build && electron-builder --mac zip --arm64 --x64"
+    "dist:win": "npm run build && electron-builder --win nsis --x64",
+    "dist:portable": "npm run build && electron-builder --win portable --x64",
+    "dist:mac": "npm run build && electron-builder --mac dmg zip --universal",
+    "dist:mac-zip": "npm run build && electron-builder --mac zip --universal",
+    "dist:mac-split": "npm run build && electron-builder --mac dmg zip --arm64 --x64"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
     "lucide-react": "^1.16.0",
     "pdfjs-dist": "^5.5.207",
+    "qrcode": "^1.5.4",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "sql.js": "^1.14.1",
@@ -37,6 +40,7 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.27.4",
+    "ffmpeg-static": "^5.3.0",
     "jsdom": "^29.0.1",
     "typescript": "^6.0.2",
     "vite": "^8.4.1",
@@ -61,6 +65,14 @@
       {
         "from": "node_modules/sql.js/dist/sql-wasm.wasm",
         "to": "sql-wasm.wasm"
+      },
+      {
+        "from": "node_modules/ffmpeg-static",
+        "to": "ffmpeg",
+        "filter": [
+          "ffmpeg",
+          "ffmpeg.exe"
+        ]
       }
     ],
     "mac": {
@@ -68,19 +80,21 @@
       "icon": "build/icon.png",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSHighResolutionCapable": true,
+        "NSSupportsAutomaticGraphicsSwitching": true
+      },
       "target": [
         {
           "target": "dmg",
           "arch": [
-            "arm64",
-            "x64"
+            "universal"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "arm64",
-            "x64"
+            "universal"
           ]
         }
       ],
@@ -117,7 +131,14 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "JA Proyecciones Lab",
-      "language": "2058"
+      "language": "2058",
+      "include": "build/installer.nsh",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerSidebar": "build/installer-sidebar.bmp",
+      "uninstallerSidebar": "build/installer-sidebar.bmp",
+      "installerHeader": "build/installer-header.bmp",
+      "runAfterFinish": true
     }
   }
 }

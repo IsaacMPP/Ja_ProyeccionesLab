@@ -1,5 +1,8 @@
-resources/ffmpeg/
 node_modules/
 dist/
 dist-electron/
 release/
+release-*/
+*.log
+.DS_Store
+Thumbs.db
